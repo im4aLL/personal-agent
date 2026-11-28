@@ -21,8 +21,8 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=1.10.0" />
-    <script src="main.js?v=1.10.0" defer></script>
+    <link rel="stylesheet" href="styles.css?v=1.11.0" />
+    <script src="main.js?v=1.11.0" defer></script>
   </head>
   <body>
     <div class="backdrop" aria-hidden="true">
@@ -140,7 +140,7 @@
         <div class="container">
           <a class="badge reveal" href="#download">
             <span class="badge__dot" aria-hidden="true"></span>
-            v1.10.0 - local-first desktop AI workspace
+            v1.11.0 - local-first desktop AI workspace
           </a>
           <h1 class="hero__title reveal reveal--d1">
             The AI workspace that lives <span class="hero__title-accent">on your machine</span>
@@ -448,6 +448,99 @@
                 No more untitled chat 47.
               </p>
             </article>
+            <article class="feature-card reveal">
+              <div class="icon-tile">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="6" x2="6" y1="3" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+              </div>
+              <h3 class="feature-card__title">Fork and export</h3>
+              <p class="feature-card__text">
+                Branch a new conversation from any message to explore another direction, or save
+                the whole chat as a Markdown file. The original stays untouched.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <div class="icon-tile">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 6h.01" />
+                  <path d="M7 6h14" />
+                  <path d="M3 12h.01" />
+                  <path d="M7 12h14" />
+                  <path d="M3 18h.01" />
+                  <path d="M7 18h14" />
+                </svg>
+              </div>
+              <h3 class="feature-card__title">Queue the next thought</h3>
+              <p class="feature-card__text">
+                Keep typing while the answer streams. Follow-ups wait in line, run one after another
+                when the turn succeeds, and wait for a Resume if you stop.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <div class="icon-tile">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m12 14 4-4" />
+                  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                </svg>
+              </div>
+              <h3 class="feature-card__title">Live token meter</h3>
+              <p class="feature-card__text">
+                See context usage before it compacts, what the last turn spent, and the running
+                total for the session - no surprises when the context window fills up.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <div class="icon-tile">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <path d="m8.59 13.51 6.83 3.98" />
+                  <path d="m15.41 6.51-6.82 3.98" />
+                </svg>
+              </div>
+              <h3 class="feature-card__title">Delegated subagents</h3>
+              <p class="feature-card__text">
+                The model can hand a self-contained task to a focused nested run and report back.
+                Every spawn asks first unless you turn on auto-approve.
+              </p>
+            </article>
           </div>
         </div>
       </section>
@@ -495,7 +588,8 @@
             <p class="section__lead">
               Your agent keeps a brain of its own. Mention a preference, a name, a decision - it
               files the durable bits away and pulls them back out only when they matter, even in a
-              brand-new conversation weeks later.
+              brand-new conversation weeks later. Ask it to forget something and it will, once you
+              allow it.
             </p>
           </header>
           <div class="memory__story reveal">
@@ -542,6 +636,7 @@
             <li>Off by default</li>
             <li>Short-term and long-term</li>
             <li>Recalls only when relevant</li>
+            <li>Forgets only when allowed</li>
             <li>Yours to clear anytime</li>
           </ul>
         </div>

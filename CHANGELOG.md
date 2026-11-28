@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.11.0
+
+### Features
+- Add conversation forking: fork an entire conversation or branch a new one from any message, with regenerated ids, sequential timestamps, and a remapped summary (`5720584`)
+- Add a message queue: follow-ups sent while the assistant is generating wait in the composer, drain automatically after a successful turn, and stay queued after a stop for an explicit Resume (`a37b5a7`)
+- Add session usage metering: the composer indicator shows the last completed turn plus the growing session total, and the header opens a per-conversation and per-session token breakdown (`1b616a0`)
+- Add conversation export: save any conversation as a Markdown file through a save dialog (`10beca4`)
+- Add the `spawnSubagent` tool, which delegates a self-contained task to a nested model run and opens an app-wide approval dialog that the `Auto-approve subagents` switch in Settings > Tool can skip (`a55835f`)
+- Add agent memory forgetting: the `forget` tool deletes exactly one memory by id, Settings > Preferences lists stored memories with per-row forget and scoped clear, and the `Allow agent to forget memories` switch gates tool-initiated deletion (`de69f23`)
+- Show conversation activity in the sidebar: a per-conversation thinking, streaming, or tool indicator that survives switching conversations (`9c3dcd1`)
+- Show a tool-call count on every assistant turn with an expandable per-call list of names, states, and errors (`5b214e4`)
+
+### Fixes
+- Stop truncating long thinking phases: a stream that closes without a finish reason is retried, the longest partial output is restored when every attempt is interrupted, and an output-limit stop is reported as an error instead of a complete answer (`fdcd66b`)
+- Replace the composer's one-shot subagent and forgetting toggles with persistent Settings switches read at the start of every turn, so sent, queued, regenerated, edited, and retried messages all use the current setting (`f42b5f6`)
+
+### Improvements
+- Base the context usage indicator on the provider-reported tokens of the last completed turn plus an estimate for newer messages and the unsent draft, falling back to a full estimate when no usable record exists (`f42b5f6`)
+- Refine the Android build: respect the sidebar safe area, update the launcher icon, and adjust the mobile layout (`e95fd72`, `a300c1f`, `dfdc968`)
+
 ## 1.10.0
 
 ### Features

@@ -283,10 +283,10 @@ cp "$SRC" "$DEST"
 ls -lh "$DEST"
 ```
 
-Result, for version `1.10.0`:
+Result, for version `1.11.0`:
 
 ```text
-release/Personal-Agent-1.10.0-android.apk
+release/Personal-Agent-1.11.0-android.apk
 ```
 
 The `release/` folder is gitignored. Attach this file to a GitHub Release
