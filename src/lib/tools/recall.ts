@@ -6,7 +6,8 @@ import {
   loadMemoryTokenCap,
   loadShortTermMemoryEnabled,
 } from "#lib/config";
-import { formatRecallResult, searchMemories } from "#lib/memory-repository";
+import { formatRecallResult } from "#lib/memory-recall-format";
+import { searchMemories } from "#lib/memory-repository";
 import { getTursoConfig } from "#lib/turso";
 import { MEMORY_TYPES, type MemoryType } from "#lib/types/memory";
 
@@ -20,7 +21,8 @@ export function createRecallTool(options: { conversationId?: string | null } = {
       "Recall previously stored facts matching a query. Use this when the user refers " +
       "to prior conversations or stored preferences. Pass keywords, not the full user " +
       "sentence: when the user asks 'where do I live', call recall with query 'address live name'. " +
-      "Returns only matching memories within a bounded token cap.",
+      "Returns only matching memories within a bounded token cap. " +
+      "Each memory includes an id; keep it if the user may later ask to forget that memory.",
     inputSchema: z.object({
       query: z
         .string()

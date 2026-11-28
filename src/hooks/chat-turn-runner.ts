@@ -74,6 +74,7 @@ export async function drainConversationQueue(
 
       const outcome: TurnOutcome = await send(conversationId, head.content, head.attachments, {
         allowSubagents: head.allowSubagents,
+        allowForgetting: head.allowForgetting,
       });
 
       if (outcome === "success") {

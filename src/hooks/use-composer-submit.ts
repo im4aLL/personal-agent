@@ -24,8 +24,8 @@ export const MAX_MESSAGE_LENGTH = 50000;
  *
  * The composer is only cleared once the submission is actually accepted. A
  * rejected enqueue (a full queue) keeps the text, and an immediate send that
- * reports `"blocked"` puts the text, attachments, and consent back, with one
- * toast explaining why nothing went out.
+ * reports `"blocked"` puts the text, attachments, and one-shot consents back,
+ * with one toast explaining why nothing went out.
  *
  * The immediate send is cleared optimistically rather than after its outcome:
  * `sendMessage` resolves only when the whole turn (and its queue drain) is over,
@@ -40,6 +40,7 @@ export function useComposerSubmit({
   value,
   attachments,
   allowSubagents,
+  allowForgetting,
   isGenerating,
   isCompacting,
   canSend,
@@ -49,6 +50,7 @@ export function useComposerSubmit({
   setValue,
   setAttachments,
   setAllowSubagents,
+  setAllowForgetting,
   setSlashOpen,
   setHighlightedIndex,
   onSelectSlashItem,
@@ -69,15 +71,19 @@ export function useComposerSubmit({
     // Captured before resetting so this send keeps the consent the user gave,
     // and the next turn starts from off again.
     const allowSubagentsForThisSend = allowSubagents;
+    const allowForgettingForThisSend = allowForgetting;
 
     // While a turn is running the same submission becomes a queued item. The raw
-    // text keeps its slash prefix, and the one-shot consent travels with the
+    // text keeps its slash prefix, and the one-shot consents travel with the
     // item instead of being read again when it flushes.
     if (isGenerating) {
       const isQueued = enqueueMessage(
         trimmed || "Hello",
         currentAttachments.length > 0 ? currentAttachments : undefined,
-        { allowSubagents: allowSubagentsForThisSend },
+        {
+          allowSubagents: allowSubagentsForThisSend,
+          allowForgetting: allowForgettingForThisSend,
+        },
       );
 
       // The composer is only cleared once the item is actually waiting, so a
@@ -90,27 +96,42 @@ export function useComposerSubmit({
       setValue("");
       setAttachments([]);
       setAllowSubagents(false);
+      setAllowForgetting(false);
       return;
     }
 
     // Clear first, restore on `"blocked"`: the send only reports how the turn
     // ended once that turn is over, so the text cannot wait for it here. A
     // blocked send resolves before a turn starts and gets its text back below.
+
+    /**
+     * Puts back exactly what this submission cleared.
+     *
+     * It runs only for a `"blocked"` outcome, where no turn started, so the
+     * text, attachments, and both one-shot consents are returned as the user
+     * wrote them instead of being replaced by whatever the composer holds by
+     * the time the promise resolves.
+     */
     const restoreComposer = () => {
       setValue(value);
       setAttachments(currentAttachments);
       setAllowSubagents(allowSubagentsForThisSend);
+      setAllowForgetting(allowForgettingForThisSend);
     };
 
     setValue("");
     setAttachments([]);
     setAllowSubagents(false);
+    setAllowForgetting(false);
 
     void (async () => {
       const outcome = await sendMessage(
         trimmed,
         currentAttachments.length > 0 ? currentAttachments : undefined,
-        { allowSubagents: allowSubagentsForThisSend },
+        {
+          allowSubagents: allowSubagentsForThisSend,
+          allowForgetting: allowForgettingForThisSend,
+        },
       );
 
       // Nothing was added to the conversation, so the submission is kept as the
@@ -126,12 +147,14 @@ export function useComposerSubmit({
     value,
     attachments,
     allowSubagents,
+    allowForgetting,
     isGenerating,
     isCompacting,
     canSend,
     setValue,
     setAttachments,
     setAllowSubagents,
+    setAllowForgetting,
     sendMessage,
     enqueueMessage,
   ]);

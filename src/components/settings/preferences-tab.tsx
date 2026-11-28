@@ -3,15 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DatabaseRequirement } from "#components/settings/database-requirement";
-import { Button } from "#components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "#components/ui/dialog";
+import { MemoryList } from "#components/settings/memory-list";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { Switch } from "#components/ui/switch";
@@ -28,18 +20,19 @@ import {
   saveMemoryTokenCap,
   saveShortTermMemoryEnabled,
 } from "#lib/config";
-import { clearMemories } from "#lib/memory-repository";
 import { getTursoConfig } from "#lib/turso";
 
 export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => void }) {
-  const [memoryEnabled, setMemoryEnabled] = useState(false);
+  // Lazy initializers, not `false`: a configured database and an enabled switch
+  // must be correct on the very first committed frame instead of flipping after
+  // the mount effect, which would flash a false "not connected" message or a
+  // false "memory is off" note.
+  const [memoryEnabled, setMemoryEnabled] = useState(() => loadMemoryEnabled());
   const [shortTermEnabled, setShortTermEnabled] = useState(true);
   const [longTermEnabled, setLongTermEnabled] = useState(true);
   const [tokenCap, setTokenCap] = useState(String(DEFAULT_MEMORY_TOKEN_CAP));
   const [capTouched, setCapTouched] = useState(false);
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
-  const [isClearing, setIsClearing] = useState(false);
-  const [tursoConfigured, setTursoConfigured] = useState(false);
+  const [tursoConfigured, setTursoConfigured] = useState(() => getTursoConfig() !== null);
 
   useEffect(() => {
     setMemoryEnabled(loadMemoryEnabled());
@@ -72,7 +65,7 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
     saveMemoryEnabled(enabled);
     toast.success(enabled ? "Memory enabled" : "Memory disabled", {
       description: enabled
-        ? "The agent can now use remember and recall tools."
+        ? "The agent can now use remember, recall, and forget tools."
         : "Existing memories are kept and become available again if memory is re-enabled.",
     });
   }
@@ -103,23 +96,6 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
     }
   }
 
-  async function handleConfirmClear() {
-    setIsClearing(true);
-    try {
-      await clearMemories();
-      toast.success("Memories cleared", {
-        description: "All short-term and long-term memories were removed.",
-      });
-      setClearConfirmOpen(false);
-    } catch (error) {
-      toast.error("Failed to clear memories", {
-        description: error instanceof Error ? error.message : "Unknown error",
-      });
-    } finally {
-      setIsClearing(false);
-    }
-  }
-
   return (
     <div className="space-y-8">
       <div className="space-y-4">
@@ -127,9 +103,10 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
           <div>
             <h3 className="text-base font-medium">Memory</h3>
             <p className="text-sm text-muted-foreground">
-              Let the agent store and recall facts with remember and recall tools. Memory is
-              model-controlled and is never injected into every prompt - the agent calls recall only
-              when prior context seems relevant. Requires configured Turso storage.
+              Let the agent store, recall, and forget facts with the remember, recall, and forget
+              tools. Memory is model-controlled and is never injected into every prompt - the agent
+              calls recall only when prior context seems relevant. Requires configured Turso
+              storage.
             </p>
           </div>
           <Switch checked={memoryEnabled} onCheckedChange={handleToggleMemory} />
@@ -195,44 +172,8 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
       </div>
 
       <div className="space-y-4 border-t pt-6">
-        <div>
-          <h3 className="text-base font-medium">Clear memories</h3>
-          <p className="text-sm text-muted-foreground">
-            Remove all stored short-term and long-term memories. This cannot be undone.
-          </p>
-        </div>
-        <Button type="button" variant="outline" onClick={() => setClearConfirmOpen(true)}>
-          Clear memories
-        </Button>
+        <MemoryList tursoConfigured={tursoConfigured} memoryEnabled={memoryEnabled} />
       </div>
-
-      <Dialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Clear all memories?</DialogTitle>
-            <DialogDescription>
-              This removes every stored short-term and long-term memory. This action cannot be
-              undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setClearConfirmOpen(false)}
-              disabled={isClearing}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleConfirmClear()}
-              disabled={isClearing}
-            >
-              {isClearing ? "Clearing..." : "Clear all"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

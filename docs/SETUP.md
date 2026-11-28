@@ -124,10 +124,11 @@ Tools are unavailable on Gemini-family providers regardless of these settings (s
 
 Agent memory is off by default and controlled in Settings > Preferences. It requires a configured Turso database (see [Turso Database](#turso-database)); enabling it without Turso does not break chat, it just leaves the memory tools unregistered.
 
-1. Enable the **Memory** master switch to give the agent `remember` and `recall` tools plus a short usage instruction. Stored memories are never injected into every prompt - the agent calls `recall` only when prior context seems relevant.
-2. Toggle **Short-term memory** (facts scoped to the current conversation, removed when the conversation is deleted) and **Long-term memory** (facts shared across all conversations) independently. Disabling a type stops new reads and writes of that type but keeps existing rows.
-3. Set the **maximum recall result size** (default 500 tokens, range 1-2000). A single recall result never exceeds this cap; oversized matches are truncated or omitted and flagged as truncated.
-4. Use **Clear memories** to remove all stored short-term and long-term memories after confirmation.
+1. Enable the **Memory** master switch to give the agent `remember`, `recall`, and `forget` tools plus a short usage instruction. Stored memories are never injected into every prompt - the agent calls `recall` only when prior context seems relevant.
+2. Toggle **Short-term memory** (facts scoped to the current conversation, removed when the conversation is deleted) and **Long-term memory** (facts shared across all conversations) independently. Disabling a type stops new `remember` and `recall` calls for that type but keeps existing rows; an explicit forget of an id the agent already holds still works, and the stored list in Preferences stays available.
+3. Set the **maximum recall result size** (default 500 tokens, range 1-2000). A single recall result never exceeds this cap, including the id each memory carries; oversized matches are truncated or omitted and flagged as truncated.
+4. Use **Stored memories** in Settings > Preferences: it lists the newest 200 memories with their type, content, and date (plus the conversation for a short-term row). Forget one memory with its trash button, or use **Clear short-term**, **Clear long-term**, or **Clear all** - each asks for confirmation and cannot be undone.
+5. The agent can forget a single memory when you ask it to, but only for a message sent with the composer's **Forgetting** toggle on. The toggle is captured when you send the message, and a message queued during a running turn keeps the value it had at enqueue time, so consent for a queued message is fixed when you queue it. Bulk removal stays a user action in Preferences.
 
 Memory tools are also unavailable on Gemini-family providers, like all other tools.
 

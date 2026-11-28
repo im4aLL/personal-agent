@@ -1,13 +1,24 @@
-import { estimateTextTokens } from "#lib/context";
 import { getTursoConfig, tursoExecute, tursoSelect } from "#lib/turso";
 import {
   isMemoryType,
   type MemoryRecord,
   type MemoryType,
-  type RecallResult,
+  type StoredMemory,
 } from "#lib/types/memory";
+import type { TursoMemoryListRow, TursoMemoryRow } from "./memory-repository.types";
 
 export const LONG_TERM_SCOPE_KEY = "global";
+
+/**
+ * Maximum number of stored memories the Settings list loads.
+ *
+ * The list has no pagination, so this is a hard cap rather than a page size:
+ * the query returns the newest rows and the section says so when the cap is
+ * reached. It keeps one mount of the settings section bounded regardless of how
+ * many memories the database has accumulated.
+ */
+export const MEMORY_LIST_LIMIT = 200;
+
 const SEARCH_ROW_LIMIT = 50;
 const LIKE_ESCAPE_CHAR = "\\";
 const MAX_SEARCH_TOKENS = 10;
@@ -63,16 +74,6 @@ const SEARCH_STOPWORDS = new Set([
   "recall",
   "remember",
 ]);
-
-interface TursoMemoryRow {
-  id: string;
-  conversation_id: string | null;
-  scope_key: string;
-  memory_type: string;
-  normalized_content: string;
-  content: string;
-  created_at: string;
-}
 
 export function normalizeContent(content: string): string {
   return content.trim().toLowerCase();
@@ -202,10 +203,85 @@ export async function searchMemories(params: {
   return rows.map(mapRowToMemory);
 }
 
-export async function deleteMemory(id: string): Promise<void> {
+/**
+ * Maps one joined list row to the shape the Settings list renders.
+ *
+ * @param row - Row returned by {@link listMemories}, conversation title included.
+ * @returns The memory with its short-term conversation title attached.
+ */
+function toStoredMemory(row: TursoMemoryListRow): StoredMemory {
+  return {
+    ...mapRowToMemory(row),
+    conversationTitle: row.conversation_title,
+  };
+}
+
+/**
+ * Lists the newest stored memories for the Settings > Preferences section.
+ *
+ * The query is bounded by {@link MEMORY_LIST_LIMIT}, ordered by `created_at`
+ * descending and then by `id` descending so rows stored in the same second keep
+ * a stable order, and left joined to `conversations` so a short-term row carries
+ * the title of the conversation it belongs to. Long-term rows have no
+ * conversation and therefore no title.
+ *
+ * Following the repository convention for reads, a missing Turso configuration
+ * is a no-op that returns `[]` instead of throwing, so a caller that must tell
+ * "storage is not connected" apart from "nothing is stored" checks
+ * `getTursoConfig()` first.
+ *
+ * @returns The newest stored memories, or `[]` when Turso is unconfigured.
+ */
+export async function listMemories(): Promise<StoredMemory[]> {
   const config = getTursoConfig();
-  if (!config) return;
+  if (!config) return [];
+
+  const rows = await tursoSelect<TursoMemoryListRow>(
+    `SELECT m.id, m.conversation_id, m.scope_key, m.memory_type, m.normalized_content,
+            m.content, m.created_at, c.title AS conversation_title
+     FROM memories m
+     LEFT JOIN conversations c ON c.id = m.conversation_id
+     ORDER BY m.created_at DESC, m.id DESC
+     LIMIT ${MEMORY_LIST_LIMIT}`,
+  );
+
+  return rows.map(toStoredMemory);
+}
+
+/**
+ * Deletes exactly one stored memory by primary key and reports what it removed.
+ *
+ * The row is read before the delete so the caller can name the memory it
+ * removed: both the forget tool and the Settings list report the deleted
+ * content. A `null` result means "no Turso configuration" or "no row with that
+ * id", so a caller that must tell those apart checks `getTursoConfig()` before
+ * calling, which both in-app callers do.
+ *
+ * A row deleted between the select and the delete is still reported as
+ * forgotten. That is accepted: it costs two round trips, the app is
+ * single-user, and the user asked for the row to be gone either way.
+ *
+ * The delete is always keyed by primary key and never by content, type, or
+ * pattern, so one call can only ever affect the single row the caller named.
+ *
+ * @param id - Primary key of the memory to remove.
+ * @returns The removed row, or `null` when storage is unconfigured or no row matched.
+ */
+export async function deleteMemory(id: string): Promise<MemoryRecord | null> {
+  const config = getTursoConfig();
+  if (!config) return null;
+
+  const rows = await tursoSelect<TursoMemoryRow>(
+    `SELECT id, conversation_id, scope_key, memory_type, normalized_content, content, created_at
+     FROM memories WHERE id = ? LIMIT 1`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+
   await tursoExecute("DELETE FROM memories WHERE id = ?", [id]);
+
+  return mapRowToMemory(row);
 }
 
 export async function clearMemories(memoryType?: MemoryType): Promise<void> {
@@ -216,64 +292,4 @@ export async function clearMemories(memoryType?: MemoryType): Promise<void> {
     return;
   }
   await tursoExecute("DELETE FROM memories", []);
-}
-
-function typeLabel(memoryType: MemoryType): string {
-  return memoryType === "short_term" ? "short-term" : "long-term";
-}
-
-function itemText(memoryType: MemoryType, content: string): string {
-  return `[${typeLabel(memoryType)}] ${content}`;
-}
-
-export function formatRecallResult(memories: MemoryRecord[], tokenCap: number): RecallResult {
-  if (memories.length === 0) {
-    return {
-      memories: [],
-      truncated: false,
-      estimatedTokens: 0,
-      message: "No matching memories found.",
-    };
-  }
-
-  const separator = "\n\n";
-  const separatorTokens = estimateTextTokens(separator);
-  const result: RecallResult["memories"] = [];
-  let usedTokens = 0;
-  let truncated = false;
-
-  for (const memory of memories) {
-    const fullText = itemText(memory.memoryType, memory.content);
-    const fullTokens = estimateTextTokens(fullText);
-    const prefixTokens = result.length > 0 ? separatorTokens : 0;
-
-    if (usedTokens + prefixTokens + fullTokens <= tokenCap) {
-      result.push({ type: memory.memoryType, content: memory.content });
-      usedTokens += prefixTokens + fullTokens;
-      continue;
-    }
-
-    truncated = true;
-    const remaining = tokenCap - usedTokens - prefixTokens;
-    const labelTokens = estimateTextTokens(`[${typeLabel(memory.memoryType)}] `);
-    const minContentTokens = 4;
-    if (remaining > labelTokens + minContentTokens) {
-      const allowedContentChars = Math.max(0, (remaining - labelTokens) * 4 - 16);
-      const truncatedContent = `${memory.content.slice(0, allowedContentChars).trimEnd()}... [truncated]`;
-      result.push({ type: memory.memoryType, content: truncatedContent });
-      usedTokens = tokenCap;
-    }
-    break;
-  }
-
-  if (result.length === 0) {
-    return {
-      memories: [],
-      truncated: true,
-      estimatedTokens: 0,
-      message: "Matching memories exceed the recall token cap and were omitted.",
-    };
-  }
-
-  return { memories: result, truncated, estimatedTokens: usedTokens };
 }

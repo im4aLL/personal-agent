@@ -13,6 +13,7 @@ import {
   ShrinkIcon,
   SparklesIcon,
   SquareIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -560,6 +561,9 @@ export function MessageInput() {
   // One-shot consent for the next send only. Never persisted, never derived
   // from prompt text, and reset as soon as the message is dispatched.
   const [allowSubagents, setAllowSubagents] = useState(false);
+  // Same one-shot contract for deleting one memory: off by default, captured at
+  // send time, and reset after every send, conversation switch, and turn.
+  const [allowForgetting, setAllowForgetting] = useState(false);
   const [slashOpen, setSlashOpen] = useState(false);
   const {
     sendMessage,
@@ -567,6 +571,7 @@ export function MessageInput() {
     isGenerating,
     canSend,
     canUseSubagents,
+    canForgetMemory,
     isOffline,
     messages,
     systemPrompt,
@@ -749,6 +754,7 @@ export function MessageInput() {
     value,
     attachments,
     allowSubagents,
+    allowForgetting,
     isGenerating,
     isCompacting,
     canSend,
@@ -758,6 +764,7 @@ export function MessageInput() {
     setValue,
     setAttachments,
     setAllowSubagents,
+    setAllowForgetting,
     setSlashOpen,
     setHighlightedIndex,
     onSelectSlashItem: handleSlashSelect,
@@ -786,13 +793,15 @@ export function MessageInput() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the conversation id is a deliberate reset trigger and the body reads nothing else on purpose
   useEffect(() => {
     setAllowSubagents(false);
+    setAllowForgetting(false);
   }, [conversation?.id]);
 
   // A turn the composer did not start (regenerate, edit, retry) ignores the
-  // toggle, so the button must not keep showing consent for it.
+  // toggles, so the buttons must not keep showing consent for it.
   useEffect(() => {
     if (isGenerating) {
       setAllowSubagents(false);
+      setAllowForgetting(false);
     }
   }, [isGenerating]);
 
@@ -1125,6 +1134,25 @@ export function MessageInput() {
               <TooltipContent>
                 Automatically approve subagent requests for this message
               </TooltipContent>
+            </Tooltip>
+          )}
+          {canForgetMemory && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={allowForgetting ? "secondary" : "ghost"}
+                  size="sm"
+                  className="h-9 shrink-0 gap-1 px-2 text-xs"
+                  aria-pressed={allowForgetting}
+                  aria-label="Allow forgetting for this message"
+                  onClick={() => setAllowForgetting((current) => !current)}
+                >
+                  <Trash2Icon className="size-3.5" />
+                  <span>Forgetting</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Let the agent delete one memory for this message</TooltipContent>
             </Tooltip>
           )}
           {activeProvider && (

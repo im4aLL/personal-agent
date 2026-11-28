@@ -18,6 +18,7 @@ const TOOL_LABELS: Record<string, string> = {
   createPdf: "Create PDF",
   remember: "Remember",
   recall: "Recall",
+  forget: "Forget",
   spawnSubagent: "Subagent",
 };
 

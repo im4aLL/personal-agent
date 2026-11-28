@@ -25,6 +25,8 @@ export type UseComposerSubmitOptions = {
   attachments: Attachment[];
   /** Whether the one-shot subagent consent is on. */
   allowSubagents: boolean;
+  /** Whether the one-shot forgetting consent is on. */
+  allowForgetting: boolean;
   /** Whether a turn is running in the visible conversation. */
   isGenerating: boolean;
   /** Whether a manual compaction is running in the visible conversation. */
@@ -43,6 +45,8 @@ export type UseComposerSubmitOptions = {
   setAttachments: (attachments: Attachment[]) => void;
   /** Sets the one-shot subagent consent. */
   setAllowSubagents: (value: boolean) => void;
+  /** Sets the one-shot forgetting consent. */
+  setAllowForgetting: (value: boolean) => void;
   /** Opens or closes the slash autocomplete. */
   setSlashOpen: (open: boolean) => void;
   /** Moves the autocomplete highlight. */
@@ -58,7 +62,7 @@ export type UseComposerSubmitOptions = {
   sendMessage: (
     content: string,
     attachments?: Attachment[],
-    options?: { allowSubagents?: boolean },
+    options?: { allowSubagents?: boolean; allowForgetting?: boolean },
   ) => Promise<TurnOutcome>;
   /**
    * Queues a message behind the running turn.
@@ -70,7 +74,7 @@ export type UseComposerSubmitOptions = {
   enqueueMessage: (
     content: string,
     attachments?: Attachment[],
-    options?: { allowSubagents?: boolean },
+    options?: { allowSubagents?: boolean; allowForgetting?: boolean },
   ) => boolean;
 };
 

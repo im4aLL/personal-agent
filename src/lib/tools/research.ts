@@ -19,8 +19,9 @@ import { createWebSearchTool } from "./web-search";
  * - `googleSearch` / `duckduckgoSearch` open a visible webview and wait for a
  *   human click, which a background nested run can never satisfy.
  * - `createPdf` writes a file through a save dialog.
- * - `remember` writes to Turso, and `recall` would surface the user's stored
- *   personal memory into a report the parent never asked to retrieve.
+ * - `remember` writes to Turso, `recall` would surface the user's stored
+ *   personal memory into a report the parent never asked to retrieve, and
+ *   `forget` would let a background run delete a row the parent never named.
  *
  * The gating mirrors the parent tool set, so a subagent can never use a tool the
  * user disabled.
