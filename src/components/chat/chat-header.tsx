@@ -1,6 +1,6 @@
 "use client";
 
-import { GitForkIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { DownloadIcon, GitForkIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { Button } from "#components/ui/button";
 import { SidebarTrigger } from "#components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
@@ -18,6 +18,13 @@ interface ChatHeaderProps {
   onFork: () => void;
   /** Disables the fork button while the conversation has nothing to copy or is busy. */
   forkDisabled?: boolean;
+  /** Saves the whole conversation as a Markdown file through the native save dialog. */
+  onExport: () => void;
+  /**
+   * Disables the export button while an export is in flight, or the conversation
+   * is busy, loading, or empty.
+   */
+  exportDisabled?: boolean;
   /** Selected conversation, whose latest turn the usage meter describes. */
   conversationId: string;
   /** Id of that conversation's last assistant message, or `null` when it has none. */
@@ -33,6 +40,8 @@ export function ChatHeader({
   onTogglePin,
   onFork,
   forkDisabled = false,
+  onExport,
+  exportDisabled = false,
   conversationId,
   lastTurnMessageId,
 }: ChatHeaderProps) {
@@ -54,6 +63,20 @@ export function ChatHeader({
             </Button>
           </TooltipTrigger>
           <TooltipContent>Fork conversation</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Export conversation as Markdown"
+              onClick={onExport}
+              disabled={exportDisabled}
+            >
+              <DownloadIcon className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Export as Markdown</TooltipContent>
         </Tooltip>
         <SessionUsageMeter conversationId={conversationId} lastTurnMessageId={lastTurnMessageId} />
         <Tooltip>

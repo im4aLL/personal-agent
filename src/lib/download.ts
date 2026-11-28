@@ -1,17 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
+import { sanitizeFilename } from "#lib/filename";
 
-/**
- * Sanitize a string for use as a filename.
- * Strips path separators, control characters, and other unsafe chars.
- */
-export function sanitizeFilename(name: string): string {
-  return name
-    .replace(/[/\\:*?"<>|]/g, "")
-    .replace(/[\x00-\x1f\x7f]/g, "")
-    .slice(0, 255)
-    .trim() || "untitled";
-}
+// Re-exported so existing callers keep importing it from this module even though
+// the implementation is now Tauri-free in `#lib/filename`.
+export { sanitizeFilename };
 
 /**
  * Extended variant that also strips hashes (#), newlines, and collapses whitespace.
@@ -20,7 +13,8 @@ export function sanitizeFilename(name: string): string {
 export function sanitizeLanguageHint(hint: string): string {
   return hint
     .replace(/[/\\:*?"<>|#\n\r]/g, " ")
-    .replace(/[\x00-\x1f\x7f]/g, "")
+    // Same Unicode control-character stripping as `sanitizeFilename`.
+    .replace(/\p{Cc}/gu, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 64) || "text";

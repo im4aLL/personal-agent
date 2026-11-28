@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useChatWidth } from "#components/chat-width-provider";
+import { useExportConversation } from "#hooks/use-export-conversation";
 import { useForkConversation } from "#hooks/use-fork-conversation";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
 import { ChatHeader } from "./chat-header";
@@ -17,6 +18,7 @@ export function ChatArea() {
   const togglePin = useChatStore((state) => state.togglePin);
   const { fixedWidth } = useChatWidth();
   const { forkConversation, forkFromMessage, canFork } = useForkConversation();
+  const { exportConversation, canExport } = useExportConversation();
 
   const existingTags = useMemo(() => {
     const all = new Set<string>();
@@ -49,6 +51,8 @@ export function ChatArea() {
         onTogglePin={() => togglePin(selectedConversation.id)}
         onFork={forkConversation}
         forkDisabled={!canFork}
+        onExport={exportConversation}
+        exportDisabled={!canExport}
         conversationId={selectedConversation.id}
         lastTurnMessageId={lastTurnMessageId}
       />

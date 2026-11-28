@@ -3,45 +3,9 @@
 import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import type { Message } from "#lib/types/chat";
-import type { ChatState } from "#store/chat";
+import { isConversationBusy } from "#lib/conversation-busy";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
 import { hasForkableMessages } from "#store/chat-fork";
-
-/**
- * Reports whether a conversation cannot be copied right now.
- *
- * Forking a conversation while it is generating would copy a partial turn, and
- * forking it during a manual compaction would copy history without the summary
- * that compaction is about to write, so both block the action. A source whose
- * messages are still loading is busy too, because a fork of it would copy
- * nothing. This is the only place that decides that, so the header button and
- * the per-message action always agree.
- *
- * @param state - Current chat store state.
- * @param conversationId - Conversation being considered for a fork.
- * @param messages - Messages currently loaded for that conversation.
- * @returns `true` when the fork must be blocked.
- */
-function isConversationBusy(
-  state: ChatState,
-  conversationId: string,
-  messages: Message[],
-): boolean {
-  if (state.conversationActivity[conversationId]) {
-    return true;
-  }
-
-  if (state.compactingConversations.has(conversationId)) {
-    return true;
-  }
-
-  if (state.messagesLoading.has(conversationId)) {
-    return true;
-  }
-
-  return messages.some((message) => message.status === "streaming");
-}
 
 /**
  * Exposes the two fork entry points plus whether forking is currently allowed.
