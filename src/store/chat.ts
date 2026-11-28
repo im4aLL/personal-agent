@@ -374,7 +374,7 @@ const initialProviders = loadProviderState();
 const initialDisabledModels = loadDisabledModels();
 
 export const useChatStore = create<ChatState>((set, get) => ({
-  ...createChatTransientSlice(set),
+  ...createChatTransientSlice(set, get),
 
   conversations: loadConversations(),
   selectedConversationId: null,
@@ -505,6 +505,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // A deleted conversation must not keep an activity entry, so no orphaned
     // spinner can ever resurface for a recycled conversation id.
     get().setConversationActivity(id, null);
+    // Tool counts belong to the conversation, so they go with it. Read from the
+    // entries themselves, so this does not depend on loaded messages.
+    get().clearConversationToolActivity(id);
   },
 
   setConversationTitle: (id, title) => {
@@ -667,6 +670,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })),
       };
     });
+
+    // The message no longer exists, so its tool counts must not survive it.
+    get().clearMessageToolActivity(messageId);
   },
 
   persistConversation: (conversationId) => {
@@ -870,6 +876,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   regenerate: (conversationId) => {
+    // Ids dropped by this action, collected by the update itself so the same
+    // guard decides. Cleared after `set`, because a nested store write inside
+    // the updater would be overwritten by the outer merge.
+    const droppedMessageIds: string[] = [];
+
     set((state) => {
       if (!state.loadedConversationIds.has(conversationId)) {
         // Messages not loaded yet - nothing to regenerate.
@@ -882,6 +893,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       const lastMessage = conversation.messages[conversation.messages.length - 1];
+      if (lastMessage?.role === "assistant") {
+        droppedMessageIds.push(lastMessage.id);
+      }
+
       const invalidateSummary =
         lastMessage?.role === "assistant" &&
         isSummaryInvalidatedBy(
@@ -910,9 +925,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       return { conversations: nextConversations };
     });
+
+    // The dropped answer no longer exists, so its tool counts must not survive.
+    for (const droppedMessageId of droppedMessageIds) {
+      get().clearMessageToolActivity(droppedMessageId);
+    }
   },
 
   editMessage: (conversationId, messageId, content) => {
+    // Ids dropped by the edit, collected by the update itself so the same guard
+    // decides. Cleared after `set`, because a nested store write inside the
+    // updater would be overwritten by the outer merge.
+    const droppedMessageIds: string[] = [];
+
     set((state) => {
       const conversation = state.conversations.find((c) => c.id === conversationId);
       if (!conversation || !state.loadedConversationIds.has(conversationId)) {
@@ -921,6 +946,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       const editedMessages = applyMessageEdit(conversation.messages, messageId, content);
+      // Editing truncates every message after the edited one, and their tool
+      // counts must go with them.
+      for (const droppedMessage of conversation.messages.slice(editedMessages.length)) {
+        droppedMessageIds.push(droppedMessage.id);
+      }
+
       const editApplied = editedMessages !== conversation.messages;
       const invalidateSummary =
         editApplied &&
@@ -945,6 +976,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })),
       };
     });
+
+    for (const droppedMessageId of droppedMessageIds) {
+      get().clearMessageToolActivity(droppedMessageId);
+    }
   },
 
   addProvider: (input) => {

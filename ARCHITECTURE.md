@@ -115,6 +115,7 @@ flowchart LR
         C6[provider sync: key, status, summary, pending]
         C7[per-conversation summary + summarizedUpToId for context compaction]
         C8[transient: conversationActivity per in-flight turn, in memory only]
+        C9[transient: messageToolActivity tool counts per assistant message, in memory only]
     end
 
     subgraph AgentsState["useAgentsStore state"]
@@ -131,6 +132,7 @@ flowchart LR
     CS --- C6
     CS --- C7
     CS --- C8
+    CS --- C9
     AS --- A1
     AS --- A2
     AS --- A3
@@ -140,6 +142,7 @@ Key selectors and consumers:
 
 - `selectSelectedConversation(state)` (chat.ts:1369) drives `ChatArea` and `useChat`.
 - `getSelectedModelInfo(state)` resolves the active model for message metadata.
+- `MessageBubble` subscribes to its own `messageToolActivity[message.id]` entry only, so a streaming turn that calls tools never re-renders the other messages; `MessageList` must not select the whole map.
 - Store actions wrap persistence: chat actions call `turso-repository`, agents actions call `agent-repository`, provider actions call `providerStorage` + `providerSync`.
 - `useChat` (hooks/use-chat.ts) is the only orchestrator that crosses both stores to compose the system prompt.
 
@@ -289,7 +292,7 @@ flowchart TD
     SRC --> STORE[store: chat.ts, chat-transient.ts, agents.ts, chat-helpers.ts]
     SRC --> HOOKS[hooks: use-chat.ts, chat-stream-lifecycle.ts, use-mobile.ts]
     SRC --> LIB[lib]
-    COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, empty-state]
+    COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, tool-activity, empty-state]
     COMP --> SET[settings: data-tab, providers-list, provider-form, provider-sync dialogs, web-search-tab, preferences-tab, database-requirement, agents-tab, agent-dialogs, appearance-tab]
     COMP --> UI[ui: shadcn-style primitives]
     LIB --> TOOLS[tools: web-search, google-search, duckduckgo-search, fetch-url, remember, recall, search-window, proxy-request]
@@ -375,6 +378,7 @@ flowchart LR
 
 - Tools are disabled entirely for Gemini-family providers (`isGeminiProvider`) due to a known 400 with tool schemas; otherwise `buildEnabledTools` assembles whichever tools are individually toggled on in `WebSearchTab` settings - `fetchUrl` and `googleSearch`/`duckduckgoSearch` are plain on/off switches, `webSearch` additionally requires a saved Tavily API key.
 - `streamText` is called with `stopWhen: stepCountIs(8)`, so the model can chain multiple tool calls (e.g. search then fetchUrl) within one send before the AI SDK forces a stop.
+- Each assistant turn surfaces its tool-call count live from `fullStream`: `useChat` maps `tool-call` / `tool-result` / `tool-error` parts to the transient `messageToolActivity` slice, and `ToolActivity` (`components/chat/tool-activity.tsx`) renders the count plus an expandable per-call list inside that message's bubble. Counts aggregate every step of the run, are keyed by assistant message id, restarted by a retry, cleared on message/conversation removal, and stay session-only: nothing is persisted and reloading the app drops them. A call whose turn ends before its settlement part arrives (user stop, terminal stream error, exhausted retries) is finalized as `interrupted` rather than left running, so no spinner outlives its turn.
 - `googleSearch`/`duckduckgoSearch` are deliberately human-in-the-loop: they open a real, visible Tauri window on the actual results page (not a headless scrape) because both engines block scripted traffic; the model waits on `poll_for_results` until the user reviews results and clicks "Done".
 
 ## 11. Agent memory (remember / recall)

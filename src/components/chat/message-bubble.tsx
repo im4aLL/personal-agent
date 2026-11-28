@@ -22,8 +22,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip"
 import { downloadString } from "#lib/download";
 import type { Message } from "#lib/types/chat";
 import { cn } from "#lib/utils";
+import { useChatStore } from "#store/chat";
 import { Markdown } from "./markdown";
 import { ThinkingBlock } from "./thinking-block";
+import { ToolActivity } from "./tool-activity";
 
 interface MessageBubbleProps {
   message: Message;
@@ -44,6 +46,9 @@ export function MessageBubble({
   const isStreaming = message.status === "streaming";
   const isError = message.status === "error";
   const { showMessageIcons } = useShowMessageIcons();
+  // Per-message selector: only this bubble re-renders when its own turn calls
+  // tools, so a streaming turn never re-renders the whole message list.
+  const toolActivity = useChatStore((state) => state.messageToolActivity[message.id]);
 
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -179,6 +184,7 @@ export function MessageBubble({
                   defaultCollapsed={isStreaming ? false : (message.reasoning.isCollapsed ?? true)}
                 />
               )}
+              {!isUser && toolActivity && <ToolActivity calls={toolActivity.calls} />}
               {isUser && message.attachments && message.attachments.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {message.attachments.map((attachment) => (

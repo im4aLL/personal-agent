@@ -317,6 +317,7 @@ export function useChat() {
   const setMessageOutput = useChatStore((state) => state.setMessageOutput);
   const setMessageStatus = useChatStore((state) => state.setMessageStatus);
   const setMessageError = useChatStore((state) => state.setMessageError);
+  const resetMessageToolActivity = useChatStore((state) => state.resetMessageToolActivity);
   const setConversationTitle = useChatStore((state) => state.setConversationTitle);
   const setConversationSummary = useChatStore((state) => state.setConversationSummary);
   const persistConversation = useChatStore((state) => state.persistConversation);
@@ -693,6 +694,10 @@ export function useChat() {
 
       let longestPartial: Pick<Message, "content" | "reasoning"> | null = null;
 
+      // Tool counts are deliberately not cleared on abort or on exhausted
+      // retries: the calls that ran did happen, so the partial turn keeps them
+      // next to its output and error bubble. Calls that never settled are marked
+      // interrupted after the turn instead, so no spinner outlives its turn.
       for (let attempt = 0; attempt <= MAX_STREAM_RETRIES; attempt++) {
         if (attempt > 0) {
           // Discard partial output from the interrupted attempt so the retry
@@ -701,6 +706,9 @@ export function useChat() {
             content: "",
             reasoning: undefined,
           });
+          // A retry restarts the count instead of duplicating it: the discarded
+          // attempt's calls are no longer shown anywhere.
+          resetMessageToolActivity(assistantMessage.id);
         }
 
         try {
@@ -743,9 +751,21 @@ export function useChat() {
             } else if (part.type === "error") {
               throw part.error instanceof Error ? part.error : new Error(String(part.error));
             } else {
+              const chatStore = useChatStore.getState();
+
               if (part.type === "tool-call") {
+                chatStore.startToolCall(
+                  assistantMessage.id,
+                  conversationId,
+                  part.toolCallId,
+                  part.toolName,
+                );
                 updateConversationTurnPhase(conversationId, turnController, "tool", part.toolName);
-              } else if (part.type === "tool-result" || part.type === "tool-error") {
+              } else if (part.type === "tool-result") {
+                chatStore.settleToolCall(assistantMessage.id, part.toolCallId, "succeeded");
+                updateConversationTurnPhase(conversationId, turnController, "streaming");
+              } else if (part.type === "tool-error") {
+                chatStore.settleToolCall(assistantMessage.id, part.toolCallId, "failed");
                 updateConversationTurnPhase(conversationId, turnController, "streaming");
               } else if (part.type === "abort") {
                 receivedAbort = true;
@@ -881,6 +901,12 @@ export function useChat() {
         }
       }
 
+      // Any call still running when the turn is over will never receive its
+      // settlement part: the user stopped it, the stream failed terminally, or
+      // retries were exhausted. Finalizing them here keeps the row truthful
+      // instead of leaving a spinner for the rest of the session.
+      useChatStore.getState().interruptRunningToolCalls(assistantMessage.id);
+
       if (lastError) {
         const currentOutput = readPartialOutput();
         if (!currentOutput && longestPartial) {
@@ -928,6 +954,7 @@ export function useChat() {
       setConversationTitle,
       persistConversation,
       runCompaction,
+      resetMessageToolActivity,
     ],
   );
 
