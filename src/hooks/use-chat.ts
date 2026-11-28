@@ -1,7 +1,7 @@
 "use client";
 
 import type { FilePart, TextPart, UserContent } from "@ai-sdk/provider-utils";
-import { APICallError, stepCountIs, streamText } from "ai";
+import { APICallError, streamText } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isProxyStreamError } from "#lib/ai";
@@ -44,6 +44,23 @@ import type { TurnContext } from "./use-chat.types";
 const MAX_STREAM_RETRIES = 2;
 const STREAM_RETRY_BASE_DELAY_MS = 1000;
 
+/**
+ * Keeps the SDK tool loop running until the model answers without calling a
+ * tool.
+ *
+ * The SDK's default is one step, so a tool-enabled turn has to pass a stop
+ * condition to keep going. Returning `false` on every check means there is no
+ * step budget: the turn ends when the model stops asking for tools, however
+ * many steps that takes, and the user owns stopping through the Stop button.
+ * A fixed budget used to cut research turns off mid-work, which is why this
+ * replaced it.
+ *
+ * @returns Always `false`, so the step count never stops the loop.
+ */
+function continueUntilAnswered(): boolean {
+  return false;
+}
+
 // Raised when the provider connection ends before the response is complete
 // (for example a gateway or network timeout during a long thinking phase).
 // It is retryable: the app keeps trying instead of silently ending the turn.
@@ -61,6 +78,17 @@ class StreamOutputLimitError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "StreamOutputLimitError";
+  }
+}
+
+// Raised when a completed stream carried no visible text at all. A retry is not
+// attempted automatically because repeating the request would only repeat the
+// same work; the turn ends with a visible error and the retry button instead of
+// an empty bubble that looks like a silent failure.
+class StreamEmptyResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StreamEmptyResponseError";
   }
 }
 
@@ -153,6 +181,7 @@ function truncate(text: string, maxLength: number): string {
 function isRetryableStreamError(error: unknown): boolean {
   if (error instanceof DOMException && error.name === "AbortError") return false;
   if (error instanceof StreamOutputLimitError) return false;
+  if (error instanceof StreamEmptyResponseError) return false;
   if (error instanceof StreamIncompleteError) return true;
   if (isProxyStreamError(error)) return true;
   if (error instanceof TypeError && error.message.includes("fetch")) return true;
@@ -879,7 +908,7 @@ export function useChat() {
             model,
             messages,
             ...(combinedSystemPrompt ? { system: combinedSystemPrompt } : {}),
-            ...(hasTools ? { tools, stopWhen: stepCountIs(8) } : {}),
+            ...(hasTools ? { tools, stopWhen: continueUntilAnswered } : {}),
             abortSignal: turnController.signal,
             reasoning: resolveReasoningEffort(context.thinkingLevel),
           });
@@ -976,6 +1005,17 @@ export function useChat() {
           if (finishReason === "length") {
             throw new StreamOutputLimitError(
               "The model reached its output limit before the answer was complete",
+            );
+          }
+
+          // A turn with no text leaves an empty bubble with nothing to explain
+          // it, which is indistinguishable from a silent failure. With no step
+          // budget the loop normally only ends on a written answer, so this is
+          // a defensive guard for a provider that completes a stream with no
+          // content; it turns that silence into a visible, retryable error.
+          if (!readPartialOutput()?.content.trim()) {
+            throw new StreamEmptyResponseError(
+              "The model finished without returning any text. Try again or switch models.",
             );
           }
 
@@ -1349,30 +1389,27 @@ export function useChat() {
    *   `MAX_QUEUED_MESSAGES` items), which is what lets the composer keep the
    *   text and attachments the user wrote instead of clearing them.
    */
-  const enqueueMessage = useCallback(
-    (content: string, attachments?: Attachment[]): boolean => {
-      const conversationId = useChatStore.getState().selectedConversationId;
+  const enqueueMessage = useCallback((content: string, attachments?: Attachment[]): boolean => {
+    const conversationId = useChatStore.getState().selectedConversationId;
 
-      if (!conversationId) {
-        return false;
-      }
+    if (!conversationId) {
+      return false;
+    }
 
-      const isAccepted = useChatStore.getState().enqueueMessage(conversationId, {
-        id: createQueuedMessageId(),
-        content,
-        ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    const isAccepted = useChatStore.getState().enqueueMessage(conversationId, {
+      id: createQueuedMessageId(),
+      content,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    });
+
+    if (!isAccepted) {
+      toast.error("Queue is full", {
+        description: `Up to ${MAX_QUEUED_MESSAGES} messages can wait. Remove one or wait for the current reply.`,
       });
+    }
 
-      if (!isAccepted) {
-        toast.error("Queue is full", {
-          description: `Up to ${MAX_QUEUED_MESSAGES} messages can wait. Remove one or wait for the current reply.`,
-        });
-      }
-
-      return isAccepted;
-    },
-    [],
-  );
+    return isAccepted;
+  }, []);
 
   /**
    * Drops every waiting message of the selected conversation.
