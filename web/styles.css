@@ -1,5 +1,5 @@
 :root {
-  --bg: #060608;
+  --bg: #100e0b;
   --surface: #0c0c11;
   --surface-2: #121218;
   --surface-3: #18181f;
@@ -171,47 +171,78 @@ section[id] {
 
 /* Backdrop ---------------------------------------------------------------- */
 
+/*
+ * "Cosmic Dust" aura - four radial glows blended with `screen` over the page
+ * base colour. The stack is isolated by its negative z-index, so the container
+ * carries the same base colour the layers would otherwise blend against on the
+ * body. Keep the base colour here in sync with --bg. The aura sits in normal
+ * document flow at the top of the page: it covers the first viewport and
+ * scrolls away instead of following the content.
+ */
 .backdrop {
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 100svh;
   z-index: -1;
   overflow: hidden;
+  background-color: var(--bg);
   pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
 }
 
-.backdrop__grid {
+.backdrop__layer {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(var(--border) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border) 1px, transparent 1px);
-  background-size: 54px 54px;
-  -webkit-mask-image: radial-gradient(ellipse 92% 55% at 50% -5%, black 35%, transparent 76%);
-  mask-image: radial-gradient(ellipse 92% 55% at 50% -5%, black 35%, transparent 76%);
-  opacity: 0.65;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
-.backdrop__glow {
-  position: absolute;
-  border-radius: 50%;
+.backdrop__layer--violet {
+  background: radial-gradient(ellipse 40% 50% at 25% 35%, rgba(139, 92, 246, 0.9) 0%, transparent 70%);
+  filter: blur(125px);
 }
 
-.backdrop__glow--top {
-  top: -260px;
-  left: 50%;
-  width: 940px;
-  height: 540px;
-  transform: translateX(-50%);
-  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+.backdrop__layer--cyan {
+  background: radial-gradient(ellipse 35% 45% at 70% 60%, rgba(6, 182, 212, 0.8) 0%, transparent 70%);
+  filter: blur(138px);
 }
 
-.backdrop__glow--bottom {
-  right: -200px;
-  bottom: -300px;
-  width: 720px;
-  height: 460px;
-  background: radial-gradient(closest-side, var(--accent-soft), transparent);
-  opacity: 0.55;
+.backdrop__layer--pink {
+  background: radial-gradient(ellipse 25% 30% at 50% 20%, rgba(244, 114, 182, 0.5) 0%, transparent 70%);
+  filter: blur(100px);
+}
+
+.backdrop__layer--orchid {
+  background: radial-gradient(ellipse 20% 25% at 80% 30%, rgba(232, 121, 249, 0.4) 0%, transparent 70%);
+  filter: blur(88px);
+}
+
+/* `screen` washes out over a light surface, so light theme multiplies instead. */
+[data-theme="light"] .backdrop__layer {
+  mix-blend-mode: multiply;
+}
+
+@media (min-width: 1024px) {
+  .backdrop__layer--violet {
+    filter: blur(180px);
+  }
+
+  .backdrop__layer--cyan {
+    filter: blur(198px);
+  }
+
+  .backdrop__layer--pink {
+    filter: blur(144px);
+  }
+
+  .backdrop__layer--orchid {
+    filter: blur(126px);
+  }
 }
 
 /* Header ------------------------------------------------------------------ */
@@ -221,17 +252,14 @@ section[id] {
   top: 0;
   z-index: 100;
   border-bottom: 1px solid transparent;
-  background: color-mix(in srgb, var(--bg) 76%, transparent);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  transition:
-    border-color 0.25s,
-    background-color 0.25s;
+  background: transparent;
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  transition: border-color 0.25s;
 }
 
 .header.is-scrolled {
   border-bottom-color: var(--border);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
 }
 
 .header__inner {

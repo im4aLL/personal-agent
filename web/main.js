@@ -1,5 +1,5 @@
 const THEME_STORAGE_KEY = "personal-agent:theme";
-const THEME_COLOURS = { dark: "#060608", light: "#f8f8f9" };
+const THEME_COLOURS = { dark: "#100e0b", light: "#f8f8f9" };
 
 const root = document.documentElement;
 const themeToggle = document.querySelector("[data-theme-toggle]");
