@@ -1,3 +1,5 @@
+import { addTurnUsage, EMPTY_SESSION_USAGE } from "#lib/usage";
+import type { TurnTokenUsage } from "#lib/usage.types";
 import type {
   ChatTransientGet,
   ChatTransientSet,
@@ -182,21 +184,25 @@ function clearMessageActivity(set: ChatTransientSet, messageId: string): void {
 
 /**
  * Creates the in-memory transient slice holding per-conversation turn activity,
- * manual compaction windows, per-assistant-message tool activity, and the
- * per-conversation send queue.
+ * manual compaction windows, per-assistant-message tool activity, the
+ * per-conversation send queue, and the token usage of the latest turn plus the
+ * app-session totals.
  *
- * The slice holds no persistence: the queue in particular is memory only and is
- * never written to Turso or localStorage. It has four writers: conversation
- * activity is updated by the turn lifecycle in `hooks/chat-stream-lifecycle.ts`,
- * the compaction window by `compactNow` in `hooks/use-chat.ts`, tool activity
- * from the stream loop in `hooks/use-chat.ts`, and the queue by the composer and
- * the queue drain in `hooks/chat-turn-runner.ts`. `store/chat.ts` additionally
- * clears the conversation-scoped entries as orphan guards when a message or
- * conversation is removed or replaced.
+ * The slice holds no persistence: the queue and the usage numbers are memory
+ * only and are never written to Turso or localStorage. It has five writers:
+ * conversation activity is updated by the turn lifecycle in
+ * `hooks/chat-stream-lifecycle.ts`, the compaction window by `compactNow` in
+ * `hooks/use-chat.ts`, tool activity from the stream loop in `hooks/use-chat.ts`,
+ * the queue by the composer and the queue drain in
+ * `hooks/chat-turn-runner.ts`, and usage by `hooks/chat-usage.ts` once per
+ * finished turn. `store/chat.ts` additionally clears the conversation-scoped
+ * entries as orphan guards when a message or conversation is removed or
+ * replaced.
  *
  * @param set - Store setter used to apply slice updates.
  * @param get - Store reader used for decisions that must stay outside the updater.
- * @returns The initial slice state plus its activity actions.
+ * @returns The initial slice state plus its activity, compaction, tool-activity,
+ *   queue, and usage actions.
  */
 export function createChatTransientSlice(
   set: ChatTransientSet,
@@ -207,6 +213,50 @@ export function createChatTransientSlice(
     messageToolActivity: {},
     compactingConversations: new Set(),
     conversationQueues: {},
+    lastTurnUsage: {},
+    sessionTokenUsage: { ...EMPTY_SESSION_USAGE },
+
+    recordTurnUsage: (conversationId, usage) => {
+      set((state) => {
+        // Session totals are app-wide and unconditional: spend is kept even for
+        // a conversation that was deleted while its turn was still running.
+        const sessionTokenUsage = addTurnUsage(state.sessionTokenUsage, usage);
+        const isConversationPresent = state.conversations.some(
+          (conversation) => conversation.id === conversationId,
+        );
+
+        if (!isConversationPresent) {
+          return { sessionTokenUsage };
+        }
+
+        return {
+          sessionTokenUsage,
+          // Only this conversation's key is replaced, so every other record
+          // keeps its identity and its subscriber is not notified.
+          lastTurnUsage: { ...state.lastTurnUsage, [conversationId]: usage },
+        };
+      });
+    },
+
+    resetSessionTokenUsage: () => {
+      // A fresh copy of the shared zero constant is written so a later turn
+      // never mutates the constant itself. The updater form is used because the
+      // slice setter only accepts functional updates.
+      set(() => ({ sessionTokenUsage: { ...EMPTY_SESSION_USAGE } }));
+    },
+
+    clearConversationTurnUsage: (conversationId) => {
+      set((state) => {
+        if (!(conversationId in state.lastTurnUsage)) {
+          return state;
+        }
+
+        const nextUsage: Record<string, TurnTokenUsage> = { ...state.lastTurnUsage };
+        delete nextUsage[conversationId];
+
+        return { lastTurnUsage: nextUsage };
+      });
+    },
 
     setConversationActivity: (conversationId, activity) => {
       set((state) => {

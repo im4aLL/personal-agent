@@ -20,6 +20,7 @@ import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.t
 import { generateConversationSummary, generateConversationTitle } from "#lib/title";
 import { buildEnabledTools } from "#lib/tools/registry";
 import type { Attachment, Message, MessageModelInfo } from "#lib/types/chat";
+import type { ProviderTokenUsage } from "#lib/usage.types";
 import { useAgentsStore } from "#store/agents";
 import {
   createMessageId,
@@ -37,6 +38,7 @@ import {
 } from "./chat-stream-lifecycle";
 import { drainConversationQueue } from "./chat-turn-runner";
 import type { TurnOutcome } from "./chat-turn-runner.types";
+import { createTurnUsageRecorder } from "./chat-usage";
 import type { TurnContext } from "./use-chat.types";
 
 const MAX_STREAM_RETRIES = 2;
@@ -757,6 +759,21 @@ export function useChat() {
         messageCount: outgoing.messages.length,
       });
 
+      // Provider usage of the current attempt. It is reset at the top of every
+      // attempt so a failed attempt's numbers can never reach the recorder.
+      let attemptUsage: ProviderTokenUsage | undefined;
+
+      // Capture policy (once per turn, provider usage first, estimate fallback)
+      // lives in hooks/chat-usage.ts, so this turn keeps only the call sites.
+      // The input estimate is taken after compaction, so it describes the
+      // request that is actually sent.
+      const recordTurnUsage = createTurnUsageRecorder({
+        conversationId,
+        messageId: assistantMessage.id,
+        estimatedInputTokens:
+          estimateTokens(outgoing.messages) + estimateTextTokens(combinedSystemPrompt ?? ""),
+      });
+
       let lastError: unknown = null;
 
       // Opencode Go requires x-opencode-session and its CORS allowlist does
@@ -801,6 +818,10 @@ export function useChat() {
       const subagentBudget: SubagentTurnBudget = { spawned: 0 };
 
       for (let attempt = 0; attempt <= MAX_STREAM_RETRIES; attempt++) {
+        // A retry discards the previous attempt's usage: only the attempt that
+        // actually ends the turn is recorded.
+        attemptUsage = undefined;
+
         if (attempt > 0) {
           // Discard partial output from the interrupted attempt so the retry
           // does not concatenate duplicate reasoning or text.
@@ -882,6 +903,9 @@ export function useChat() {
               } else if (part.type === "finish") {
                 finishReason = part.finishReason;
                 rawFinishReason = part.rawFinishReason;
+                // `totalUsage` is accumulated across every tool-call step by the
+                // SDK, so it is recorded as is instead of summing step usage.
+                attemptUsage = part.totalUsage;
               }
 
               if (import.meta.env.DEV) {
@@ -914,6 +938,7 @@ export function useChat() {
             // The user stopped the turn: keep whatever arrived so far.
             setMessageStatus(conversationId, assistantMessage.id, "sent");
             persistConversation(conversationId);
+            recordTurnUsage(attemptUsage);
             lastError = null;
             outcome = "stopped";
             break;
@@ -940,6 +965,9 @@ export function useChat() {
 
           setMessageStatus(conversationId, assistantMessage.id, "sent");
           persistConversation(conversationId);
+          // Recorded before title generation so the meter reflects the turn as
+          // soon as it is persisted; title generation is not a counted call.
+          recordTurnUsage(attemptUsage);
 
           const currentConversation = useChatStore
             .getState()
@@ -982,6 +1010,7 @@ export function useChat() {
 
           if (error instanceof DOMException && error.name === "AbortError") {
             setMessageStatus(conversationId, assistantMessage.id, "sent");
+            recordTurnUsage(attemptUsage);
             lastError = null;
             outcome = "stopped";
             break;
@@ -1010,6 +1039,9 @@ export function useChat() {
             // produced and end the turn quietly, instead of waking up to wipe
             // the partial output and send a request that is already cancelled.
             setMessageStatus(conversationId, assistantMessage.id, "sent");
+            // This path clears `lastError`, so the final error block below does
+            // not run for it and the turn is recorded here instead.
+            recordTurnUsage(attemptUsage);
             lastError = null;
             outcome = "stopped";
             break;
@@ -1047,6 +1079,9 @@ export function useChat() {
         }
 
         setMessageError(conversationId, assistantMessage.id, message);
+        // A provider error still records the usage of a `finish` part that
+        // arrived before it; without one the recorder falls back to an estimate.
+        recordTurnUsage(attemptUsage);
         toast.error("Failed to generate response", {
           description: isNetworkError
             ? "Network error. Check your connection or try again."

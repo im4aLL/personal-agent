@@ -647,6 +647,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Queued-but-unsent messages go with the conversation too, so a late drain
     // cannot recreate the queue of a conversation that no longer exists.
     get().clearConversationQueue(id);
+    // The latest-turn usage record describes a message of this conversation, so
+    // it goes with it. Session totals are intentionally kept: spend that already
+    // happened is not refunded by deleting the conversation.
+    get().clearConversationTurnUsage(id);
     // A pending subagent approval names this conversation, so it cannot outlive
     // it: the dialog closes and the awaiting tool call gets a cancelled result.
     cancelConversationApprovals(id);

@@ -1,4 +1,5 @@
 import type { Attachment } from "#lib/types/chat";
+import type { SessionTokenUsage, TurnTokenUsage } from "#lib/usage.types";
 
 /**
  * One user message waiting in a conversation's send queue.
@@ -85,6 +86,19 @@ export type MessageToolActivity = {
 };
 
 /**
+ * State view of the transient slice plus the conversation rows it must observe.
+ *
+ * The usage actions need to know whether a conversation still exists before
+ * writing its latest-turn record, so the slice reads the conversation list. Only
+ * the ids are declared here, which keeps the module free of a dependency on the
+ * `Conversation` type while still accepting the real store state.
+ */
+export type ChatTransientState = ChatTransientSlice & {
+  /** Conversation rows currently in the store, read only for presence checks. */
+  conversations: ReadonlyArray<{ id: string }>;
+};
+
+/**
  * Structural setter contract for the transient slice.
  *
  * Declaring it as a type, instead of importing the concrete `useChatStore`
@@ -92,7 +106,7 @@ export type MessageToolActivity = {
  * and makes an import cycle impossible.
  */
 export type ChatTransientSet = (
-  updater: (state: ChatTransientSlice) => Partial<ChatTransientSlice>,
+  updater: (state: ChatTransientState) => Partial<ChatTransientSlice>,
 ) => void;
 
 /**
@@ -102,19 +116,20 @@ export type ChatTransientSet = (
  * decisions that must stay outside the state updater (a dev-only log of a
  * settlement that matched no call), without importing `chat.ts`.
  */
-export type ChatTransientGet = () => ChatTransientSlice;
+export type ChatTransientGet = () => ChatTransientState;
 
 /**
  * Transient slice of the chat store.
  *
- * It has four concerns, all memory-only: per-conversation turn activity keyed
+ * It has five concerns, all memory-only: per-conversation turn activity keyed
  * by conversation id (a conversation has an entry exactly while one of its
  * turns is in flight), per-assistant-message tool activity keyed by message id
  * (an entry exists for the rest of the session once the turn called a tool), the
  * ids of conversations with a manual compaction in flight (an id is present
  * exactly for the duration of that compaction, whether or not a turn exists),
- * and the per-conversation send queue (a key exists exactly while that
- * conversation has waiting messages).
+ * the per-conversation send queue (a key exists exactly while that
+ * conversation has waiting messages), and the token usage of the latest turn
+ * plus the app-session totals.
  */
 export type ChatTransientSlice = {
   conversationActivity: Record<string, ConversationActivity>;
@@ -141,6 +156,23 @@ export type ChatTransientSlice = {
    * are held by reference rather than copied.
    */
   conversationQueues: Record<string, QueuedMessage[]>;
+  /**
+   * Usage of the latest finished assistant turn, per conversation.
+   *
+   * Keyed by conversation id so memory stays bounded to one record per
+   * conversation, and carrying the message id so the meter can refuse a record
+   * that belongs to an older assistant message. Memory only: never written to
+   * Turso or localStorage, and gone with the page reload.
+   */
+  lastTurnUsage: Record<string, TurnTokenUsage>;
+  /**
+   * Token totals of every turn recorded since the app launched.
+   *
+   * One app-session-wide aggregate across conversations: it survives
+   * conversation switching and returns to zero on reload because nothing is
+   * persisted. Resettable without touching conversations or messages.
+   */
+  sessionTokenUsage: SessionTokenUsage;
   /**
    * Sets or clears the activity entry for one conversation.
    *
@@ -261,6 +293,37 @@ export type ChatTransientSlice = {
    * @param message - Item to restore at the head.
    */
   requeueQueuedMessage: (conversationId: string, message: QueuedMessage) => void;
+  /**
+   * Records the usage of one finished assistant turn.
+   *
+   * Always adds the turn to `sessionTokenUsage`, and replaces
+   * `lastTurnUsage[conversationId]` only while the conversation still exists, so
+   * a turn that finishes after its conversation was deleted still counts its
+   * spend but cannot resurrect a latest-turn record. Memory only: nothing here
+   * reaches `saveMessage`, `saveConversation`, or any config key.
+   *
+   * @param conversationId - Conversation the turn belongs to.
+   * @param usage - Recorded usage of the turn, one per finished turn.
+   */
+  recordTurnUsage: (conversationId: string, usage: TurnTokenUsage) => void;
+  /**
+   * Clears the app-session token totals.
+   *
+   * Leaves conversations, messages, and `lastTurnUsage` untouched: the latest
+   * turn describes a real message, while the session total is the resettable
+   * meter. A turn that finishes afterwards is added to the fresh totals.
+   */
+  resetSessionTokenUsage: () => void;
+  /**
+   * Drops the latest-turn record of one conversation.
+   *
+   * Called when the conversation is deleted, so no latest-turn row can outlive
+   * it. Session totals are intentionally unchanged: spend already recorded is
+   * kept. Deleting a missing key keeps state identity.
+   *
+   * @param conversationId - Deleted conversation id.
+   */
+  clearConversationTurnUsage: (conversationId: string) => void;
   /**
    * Drops a conversation's entire queue.
    *

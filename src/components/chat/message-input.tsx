@@ -54,6 +54,7 @@ import {
 } from "#lib/context";
 import type { ModelInfo } from "#lib/providers";
 import type { Attachment, Message } from "#lib/types/chat";
+import { formatTokenCount } from "#lib/usage";
 import { cn } from "#lib/utils";
 import { useAgentsStore } from "#store/agents";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
@@ -461,16 +462,6 @@ function SlashCommandAutocomplete({
       </PopoverContent>
     </Popover>
   );
-}
-
-function formatTokenCount(tokens: number): string {
-  if (tokens >= 1_000_000) return `${trimTrailingZero((tokens / 1_000_000).toFixed(1))}M`;
-  if (tokens >= 1_000) return `${trimTrailingZero((tokens / 1_000).toFixed(1))}k`;
-  return String(tokens);
-}
-
-function trimTrailingZero(formatted: string): string {
-  return formatted.endsWith(".0") ? formatted.slice(0, -2) : formatted;
 }
 
 function ContextUsageIndicator({

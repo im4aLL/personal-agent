@@ -32,6 +32,12 @@ export function ChatArea() {
     return <EmptyState providers={providers} />;
   }
 
+  // The meter shows a latest-turn record only for the message it belongs to, so
+  // the id of the last assistant message is resolved here, where the selected
+  // conversation's messages are already known.
+  const lastMessage = selectedConversation.messages[selectedConversation.messages.length - 1];
+  const lastTurnMessageId = lastMessage?.role === "assistant" ? lastMessage.id : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col min-w-0">
       <ChatHeader
@@ -43,6 +49,8 @@ export function ChatArea() {
         onTogglePin={() => togglePin(selectedConversation.id)}
         onFork={forkConversation}
         forkDisabled={!canFork}
+        conversationId={selectedConversation.id}
+        lastTurnMessageId={lastTurnMessageId}
       />
       <MessageList
         conversation={selectedConversation}

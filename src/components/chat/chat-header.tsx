@@ -4,6 +4,7 @@ import { GitForkIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { Button } from "#components/ui/button";
 import { SidebarTrigger } from "#components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
+import { SessionUsageMeter } from "./session-usage-meter";
 import { TagEditor } from "./tag-editor";
 
 interface ChatHeaderProps {
@@ -17,6 +18,10 @@ interface ChatHeaderProps {
   onFork: () => void;
   /** Disables the fork button while the conversation has nothing to copy or is busy. */
   forkDisabled?: boolean;
+  /** Selected conversation, whose latest turn the usage meter describes. */
+  conversationId: string;
+  /** Id of that conversation's last assistant message, or `null` when it has none. */
+  lastTurnMessageId: string | null;
 }
 
 export function ChatHeader({
@@ -28,6 +33,8 @@ export function ChatHeader({
   onTogglePin,
   onFork,
   forkDisabled = false,
+  conversationId,
+  lastTurnMessageId,
 }: ChatHeaderProps) {
   return (
     <header className="flex items-center gap-2 border-b px-4 py-3">
@@ -48,6 +55,7 @@ export function ChatHeader({
           </TooltipTrigger>
           <TooltipContent>Fork conversation</TooltipContent>
         </Tooltip>
+        <SessionUsageMeter conversationId={conversationId} lastTurnMessageId={lastTurnMessageId} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
