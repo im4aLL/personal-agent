@@ -1,8 +1,8 @@
 /**
  * Outcome of one subagent approval request.
  *
- * - `approved`: the user clicked Approve in the dialog, or the one-shot
- *   `Allow subagents` toggle was on for this turn.
+ * - `approved`: the user clicked Approve in the dialog, or the `Auto-approve
+ *   subagents` switch in Settings > Tool was on when the turn started.
  * - `denied`: the user clicked Deny, pressed Escape, or closed the dialog.
  * - `cancelled`: the parent turn stopped, or the conversation was deleted, so
  *   nobody can decide anymore.
@@ -11,7 +11,7 @@ export type SubagentApprovalDecision = "approved" | "denied" | "cancelled";
 
 /**
  * Where an approval decision came from, used only for development logging so a
- * reviewer can prove a bypass came from the explicit turn toggle.
+ * reviewer can prove a bypass came from the Settings switch.
  */
 export type SubagentApprovalSource = "dialog" | "turn-flag" | "abort";
 

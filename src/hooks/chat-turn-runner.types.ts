@@ -22,9 +22,11 @@ export type TurnOutcome = "success" | "stopped" | "error" | "blocked";
 /**
  * Sends one queued item as a real turn for a concrete conversation.
  *
- * The drain supplies a conversation id, the raw composer text, the captured
- * attachments, and the captured one-shot consents, so it never depends on which
- * conversation happens to be selected when the item finally flushes.
+ * The drain supplies a conversation id, the raw composer text, and the captured
+ * attachments, so it never depends on which conversation happens to be selected
+ * when the item finally flushes. It supplies no consent: the subagent and
+ * forgetting switches are read from Settings when the turn starts, exactly as
+ * they are for a manually sent message.
  *
  * The reported outcome is the only signal the drain acts on, so a sender must
  * never throw its way out of a turn it could report.
@@ -33,5 +35,4 @@ export type SendTurnFn = (
   conversationId: string,
   content: string,
   attachments?: Attachment[],
-  options?: { allowSubagents?: boolean; allowForgetting?: boolean },
 ) => Promise<TurnOutcome>;

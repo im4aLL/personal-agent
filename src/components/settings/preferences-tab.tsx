@@ -9,12 +9,14 @@ import { Label } from "#components/ui/label";
 import { Switch } from "#components/ui/switch";
 import {
   DEFAULT_MEMORY_TOKEN_CAP,
+  loadAllowForgetting,
   loadLongTermMemoryEnabled,
   loadMemoryEnabled,
   loadMemoryTokenCap,
   loadShortTermMemoryEnabled,
   MAX_MEMORY_TOKEN_CAP,
   MIN_MEMORY_TOKEN_CAP,
+  saveAllowForgetting,
   saveLongTermMemoryEnabled,
   saveMemoryEnabled,
   saveMemoryTokenCap,
@@ -28,6 +30,7 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
   // the mount effect, which would flash a false "not connected" message or a
   // false "memory is off" note.
   const [memoryEnabled, setMemoryEnabled] = useState(() => loadMemoryEnabled());
+  const [allowForgetting, setAllowForgetting] = useState(() => loadAllowForgetting());
   const [shortTermEnabled, setShortTermEnabled] = useState(true);
   const [longTermEnabled, setLongTermEnabled] = useState(true);
   const [tokenCap, setTokenCap] = useState(String(DEFAULT_MEMORY_TOKEN_CAP));
@@ -36,6 +39,7 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
 
   useEffect(() => {
     setMemoryEnabled(loadMemoryEnabled());
+    setAllowForgetting(loadAllowForgetting());
     setShortTermEnabled(loadShortTermMemoryEnabled());
     setLongTermEnabled(loadLongTermMemoryEnabled());
     setTokenCap(String(loadMemoryTokenCap()));
@@ -82,6 +86,16 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
     toast.success(enabled ? "Long-term memory enabled" : "Long-term memory disabled");
   }
 
+  function handleToggleAllowForgetting(enabled: boolean) {
+    setAllowForgetting(enabled);
+    saveAllowForgetting(enabled);
+    toast.success(enabled ? "Agent can forget memories" : "Agent forgetting disabled", {
+      description: enabled
+        ? "The forget tool may delete one memory when you explicitly ask it to."
+        : "The forget tool refuses again and points to this switch.",
+    });
+  }
+
   function handleCapChange(value: string) {
     setTokenCap(value);
     if (isValidCapInput(value)) {
@@ -113,6 +127,21 @@ export function PreferencesTab({ onNavigateToData }: { onNavigateToData: () => v
         </div>
 
         {!tursoConfigured && <DatabaseRequirement onNavigateToData={onNavigateToData} />}
+
+        <div className="flex items-center justify-between gap-4 border-t pt-6">
+          <div>
+            <h3 className="text-base font-medium">Allow agent to forget memories</h3>
+            <p className="text-sm text-muted-foreground">
+              Let the forget tool delete one memory. The agent still needs an explicit request from
+              you to delete anything, and it removes one memory per call.
+            </p>
+          </div>
+          <Switch
+            checked={allowForgetting}
+            onCheckedChange={handleToggleAllowForgetting}
+            disabled={!memoryEnabled}
+          />
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-4 border-t pt-6">

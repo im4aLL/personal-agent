@@ -13,7 +13,6 @@ import {
   ShrinkIcon,
   SparklesIcon,
   SquareIcon,
-  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -465,6 +464,44 @@ function SlashCommandAutocomplete({
   );
 }
 
+/**
+ * Props of {@link ContextUsageIndicator}.
+ */
+interface ContextUsageIndicatorProps {
+  messages: Message[];
+  summary: string | null | undefined;
+  summarizedUpToId: string | null | undefined;
+  systemPrompt: string;
+  pendingText: string;
+  pendingAttachments: Attachment[];
+  providerBaseUrl: string;
+  modelId: string;
+  models: ModelInfo[];
+  /** Selected conversation, whose last reported turn seeds the baseline. */
+  conversationId: string | null;
+  className?: string;
+}
+
+/**
+ * Renders the composer's context usage: tokens of the current context against
+ * the model's context window, as a count plus a small progress ring.
+ *
+ * The count is a hybrid. When this conversation has a usable provider-reported
+ * usage record from its last completed turn, that record's total tokens (input
+ * + output plus every tool-call step) are the baseline, because a provider
+ * prompt already contains the system prompt, the tool schemas, and the
+ * conversation history up to that turn - framing a local characters/4 estimate
+ * cannot see. Added on top are an estimate of the messages recorded after that
+ * turn and the unsent draft, which together describe what the next request
+ * sends. This matches the context indicators of CLI agents such as Pi, which
+ * report provider total tokens of the last turn. The fallback is used when no
+ * usable record exists (fresh reload, no completed turn yet, a zero total, or a
+ * record whose assistant message is gone): a local estimate of exactly what the
+ * next request would send - system prompt + summary (if any) + tail messages +
+ * draft.
+ *
+ * @param props - Context inputs, selected model, and conversation id.
+ */
 function ContextUsageIndicator({
   messages,
   summary,
@@ -475,25 +512,32 @@ function ContextUsageIndicator({
   providerBaseUrl,
   modelId,
   models,
+  conversationId,
   className,
-}: {
-  messages: Message[];
-  summary: string | null | undefined;
-  summarizedUpToId: string | null | undefined;
-  systemPrompt: string;
-  pendingText: string;
-  pendingAttachments: Attachment[];
-  providerBaseUrl: string;
-  modelId: string;
-  models: ModelInfo[];
-  className?: string;
-}) {
-  // "Current" mirrors exactly what the next request would send: system
-  // prompt + summary (if any) + tail messages + whatever is still sitting
-  // unsent in the textarea (including pending attachments and any
-  // slash-activated skill/agent content the caller has already folded into
-  // pendingText/systemPrompt).
+}: ContextUsageIndicatorProps) {
+  const lastTurnUsage = useChatStore((state) =>
+    conversationId ? state.lastTurnUsage[conversationId] : undefined,
+  );
+
+  // Provider-reported total tokens of the last completed turn supersede the
+  // local estimate only while they describe a message that still exists; a
+  // record left over from a deleted or regenerated message would describe a
+  // context the next request no longer sends. Trailing messages recorded after
+  // that turn are not part of the reported total, so they are estimated on top,
+  // exactly like the unsent draft.
   const tokens = useMemo(() => {
+    const recordedIndex = lastTurnUsage
+      ? messages.findIndex((message) => message.id === lastTurnUsage.messageId)
+      : -1;
+    const providerTotalTokens =
+      lastTurnUsage && lastTurnUsage.totalTokens > 0 && recordedIndex !== -1
+        ? lastTurnUsage.totalTokens + estimateTokens(messages.slice(recordedIndex + 1))
+        : null;
+
+    if (providerTotalTokens !== null) {
+      return providerTotalTokens + estimatePendingTokens(pendingText, pendingAttachments);
+    }
+
     const outgoing = buildOutgoingContext(messages, { summary, summarizedUpToId });
     const combinedSystemPrompt = outgoing.summaryText
       ? [systemPrompt, `Summary of earlier conversation:\n${outgoing.summaryText}`]
@@ -506,7 +550,15 @@ function ContextUsageIndicator({
       estimateTextTokens(combinedSystemPrompt) +
       estimatePendingTokens(pendingText, pendingAttachments)
     );
-  }, [messages, summary, summarizedUpToId, systemPrompt, pendingText, pendingAttachments]);
+  }, [
+    messages,
+    summary,
+    summarizedUpToId,
+    systemPrompt,
+    pendingText,
+    pendingAttachments,
+    lastTurnUsage,
+  ]);
   const contextWindow = useMemo(
     () => resolveContextWindow(providerBaseUrl, modelId, models),
     [providerBaseUrl, modelId, models],
@@ -558,20 +610,12 @@ function ContextUsageIndicator({
 export function MessageInput() {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  // One-shot consent for the next send only. Never persisted, never derived
-  // from prompt text, and reset as soon as the message is dispatched.
-  const [allowSubagents, setAllowSubagents] = useState(false);
-  // Same one-shot contract for deleting one memory: off by default, captured at
-  // send time, and reset after every send, conversation switch, and turn.
-  const [allowForgetting, setAllowForgetting] = useState(false);
   const [slashOpen, setSlashOpen] = useState(false);
   const {
     sendMessage,
     stop,
     isGenerating,
     canSend,
-    canUseSubagents,
-    canForgetMemory,
     isOffline,
     messages,
     systemPrompt,
@@ -753,8 +797,6 @@ export function MessageInput() {
   const { submitComposer, handleKeyDown } = useComposerSubmit({
     value,
     attachments,
-    allowSubagents,
-    allowForgetting,
     isGenerating,
     isCompacting,
     canSend,
@@ -763,8 +805,6 @@ export function MessageInput() {
     highlightedIndex,
     setValue,
     setAttachments,
-    setAllowSubagents,
-    setAllowForgetting,
     setSlashOpen,
     setHighlightedIndex,
     onSelectSlashItem: handleSlashSelect,
@@ -785,25 +825,6 @@ export function MessageInput() {
   useEffect(() => {
     textareaRef.current?.focus();
   }, []);
-
-  // Consent is scoped to one turn, so it is cleared whenever the target
-  // conversation changes instead of silently applying to the next message in a
-  // different conversation. `ChatArea` also remounts this composer per
-  // conversation id, so this is a defense that does not depend on that key.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the conversation id is a deliberate reset trigger and the body reads nothing else on purpose
-  useEffect(() => {
-    setAllowSubagents(false);
-    setAllowForgetting(false);
-  }, [conversation?.id]);
-
-  // A turn the composer did not start (regenerate, edit, retry) ignores the
-  // toggles, so the buttons must not keep showing consent for it.
-  useEffect(() => {
-    if (isGenerating) {
-      setAllowSubagents(false);
-      setAllowForgetting(false);
-    }
-  }, [isGenerating]);
 
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
@@ -1115,46 +1136,6 @@ export function MessageInput() {
           </Button>
           <ModelSelector />
           <ThinkingSelector />
-          {canUseSubagents && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant={allowSubagents ? "secondary" : "ghost"}
-                  size="sm"
-                  className="h-9 shrink-0 gap-1 px-2 text-xs"
-                  aria-pressed={allowSubagents}
-                  aria-label="Allow subagents for this message"
-                  onClick={() => setAllowSubagents((current) => !current)}
-                >
-                  <BotIcon className="size-3.5" />
-                  <span>Subagents</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                Automatically approve subagent requests for this message
-              </TooltipContent>
-            </Tooltip>
-          )}
-          {canForgetMemory && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant={allowForgetting ? "secondary" : "ghost"}
-                  size="sm"
-                  className="h-9 shrink-0 gap-1 px-2 text-xs"
-                  aria-pressed={allowForgetting}
-                  aria-label="Allow forgetting for this message"
-                  onClick={() => setAllowForgetting((current) => !current)}
-                >
-                  <Trash2Icon className="size-3.5" />
-                  <span>Forgetting</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Let the agent delete one memory for this message</TooltipContent>
-            </Tooltip>
-          )}
           {activeProvider && (
             <div className="group/context-actions ml-auto hidden items-center gap-2 sm:flex">
               <Tooltip>
@@ -1190,6 +1171,7 @@ export function MessageInput() {
                 providerBaseUrl={activeProvider.baseUrl}
                 models={activeProvider.models}
                 modelId={selectedModel.modelId}
+                conversationId={conversation?.id ?? null}
               />
             </div>
           )}

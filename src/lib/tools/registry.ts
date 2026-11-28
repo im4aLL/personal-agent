@@ -26,8 +26,9 @@ import { createSubagentTool } from "./subagent";
  * may use, exactly as before: `googleSearch`, `duckduckgoSearch`, `createPdf`,
  * and the memory tools (which additionally need the master memory switch and a
  * configured Turso database). The `forget` tool is registered inside that same
- * memory gate and receives this turn's captured `Allow forgetting` consent, so a
- * turn without it still has the tool and still refuses to delete.
+ * memory gate and receives the `Allow agent to forget memories` setting read
+ * when the turn started, so a turn with the switch off still has the tool and
+ * still refuses to delete.
  *
  * `spawnSubagent` is registered only while `depth` is below
  * {@link SUBAGENT_DEPTH}, so a future nested tool set cannot expose it even if
@@ -39,7 +40,7 @@ import { createSubagentTool } from "./subagent";
  * Gemini providers never reach this function: the caller supplies an empty tool
  * set for them because of the upstream tool-call issue.
  *
- * @param options - Conversation identity, the per-turn subagent and forgetting consent flags, depth, shared turn budget, and runtime getter.
+ * @param options - Conversation identity, the Settings approval and forgetting flags, depth, shared turn budget, and runtime getter.
  * @returns Enabled tools keyed by tool name.
  */
 export function buildEnabledTools(options: BuildEnabledToolsOptions): Record<string, Tool> {
@@ -70,7 +71,7 @@ export function buildEnabledTools(options: BuildEnabledToolsOptions): Record<str
 
   // Memory tools are registered only when the master switch is on and Turso
   // storage is configured. No memory query or write happens otherwise. The
-  // per-turn consent for deletion never changes which tools exist, only whether
+  // Settings switch for deletion never changes which tools exist, only whether
   // `forget` may delete.
   if (loadMemoryEnabled() && getTursoConfig()) {
     tools.remember = createRememberTool({ conversationId });

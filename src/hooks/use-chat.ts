@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isProxyStreamError } from "#lib/ai";
 import { createChatModel, resolveReasoningEffort } from "#lib/chat-model";
-import { loadMemoryEnabled } from "#lib/config";
+import { loadAllowForgetting, loadAllowSubagents, loadMemoryEnabled } from "#lib/config";
 import {
   buildOutgoingContext,
   estimateTextTokens,
@@ -19,7 +19,6 @@ import { isGeminiProvider, shouldUseProxy } from "#lib/providers";
 import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.types";
 import { generateConversationSummary, generateConversationTitle } from "#lib/title";
 import { buildEnabledTools } from "#lib/tools/registry";
-import { getTursoConfig } from "#lib/turso";
 import type { Attachment, Message, MessageModelInfo } from "#lib/types/chat";
 import type { ProviderTokenUsage } from "#lib/usage.types";
 import { useAgentsStore } from "#store/agents";
@@ -222,9 +221,10 @@ const BASE_SYSTEM_PROMPT =
 // Memory rules for the model. Besides when to read and write, it now carries the
 // destructive-action rules for `forget`: an explicit request only, an id the
 // model actually received, one memory per call, and a question when several
-// could match. Deletion still requires the user's one-shot `Allow forgetting`
-// toggle for that message, which the tool itself enforces; this text only shapes
-// the request.
+// could match. Deletion still requires the user's persistent `Allow agent to
+// forget memories` switch in Settings > Preferences, which the tool itself
+// enforces; this text only shapes the request and points at that switch when it
+// refuses.
 const MEMORY_SYSTEM_INSTRUCTION =
   "Memory is available through the remember, recall, and forget tools. Call recall when the user " +
   "refers to prior conversations or stored preferences. Call remember only for durable, " +
@@ -235,7 +235,8 @@ const MEMORY_SYSTEM_INSTRUCTION =
   "stored fact, and pass an id returned by recall or by remember, never an invented one; call " +
   "recall first when you do not hold a current id. Forget removes one memory per call, so ask " +
   "which one when several could match, and point the user to Settings > Preferences when they " +
-  "ask to remove everything.";
+  "ask to remove everything. If forget refuses because approval is missing, tell the user to " +
+  "turn on Allow agent to forget memories in Settings > Preferences and send the request again.";
 
 export function systemPromptFromState(state: {
   activeInstructionId: string | null;
@@ -521,26 +522,6 @@ export function useChat() {
       !disabledModels.has(`${selectedModel.providerId}:${selectedModel.modelId}`),
   );
 
-  /**
-   * Capability, not consent: a non-Gemini provider can delegate, but every
-   * spawn still asks the user unless the one-shot toggle was on for that turn.
-   */
-  const canUseSubagents = Boolean(activeProvider && !isGeminiProvider(activeProvider.baseUrl));
-
-  /**
-   * Capability, not consent: memory can be used at all for this turn, so the
-   * composer may offer the one-shot `Allow forgetting` toggle. Consent is still
-   * per message and is enforced by the `forget` tool itself.
-   *
-   * Turso is part of the check because `getTursoConfig()` is a synchronous
-   * localStorage read, so the term costs nothing, and without it the composer
-   * would offer an enabled toggle whose tool is never registered.
-   */
-  const canForgetMemory =
-    Boolean(activeProvider && !isGeminiProvider(activeProvider.baseUrl)) &&
-    loadMemoryEnabled() &&
-    Boolean(getTursoConfig());
-
   const stop = useCallback(() => {
     if (conversationId) {
       abortConversationTurn(conversationId);
@@ -659,13 +640,16 @@ export function useChat() {
    * use is passed in through `context`, which the caller resolves at call time,
    * so this function reads no provider or model from a render closure.
    *
+   * The two consent switches are read here, once at turn start, instead of
+   * being captured per message: regenerate, edit, retry, and queued drains all
+   * reach this function, so every turn uses the settings that are current when
+   * it begins.
+   *
    * @param conversationId - Conversation the turn belongs to.
    * @param turnController - Per-turn abort controller; its signal drives the compaction and provider requests.
    * @param context - Provider, model, and thinking level resolved when the turn starts.
    * @param contextMessages - Messages to send for this turn.
    * @param systemPrompt - System prompt to send, when one is active.
-   * @param allowSubagents - Whether the composer's one-shot `Allow subagents` toggle was on for this turn.
-   * @param allowForgetting - Whether the composer's one-shot `Allow forgetting` toggle was on for this turn.
    * @returns How the turn ended, so the caller can decide whether to drain the queue.
    */
   const streamAssistantTurn = useCallback(
@@ -675,11 +659,14 @@ export function useChat() {
       context: TurnContext,
       contextMessages: Message[],
       systemPrompt?: string,
-      allowSubagents = false,
-      allowForgetting = false,
     ): Promise<TurnOutcome> => {
       const compactionSignal = turnController.signal;
       setLastRecallTokens(0);
+
+      // Read once per turn, so a Settings change mid-turn cannot flip consent
+      // under a tool call that is already running.
+      const allowSubagents = loadAllowSubagents();
+      const allowForgetting = loadAllowForgetting();
 
       // The metadata line records the model this turn actually used, not the
       // model selected when some earlier render happened.
@@ -1143,10 +1130,14 @@ export function useChat() {
    * `finally` so success, abort, error, compaction bail-out, and unexpected
    * throws all end the same way.
    *
+   * It deliberately takes no consent arguments: the subagent and forgetting
+   * switches are read from Settings by `streamAssistantTurn` when that turn
+   * starts, so every caller - send, regenerate, edit, retry, and the queue
+   * drain - behaves the same way.
+   *
    * @param conversationId - Conversation the turn belongs to.
    * @param contextMessages - Messages to send for this turn.
    * @param systemPrompt - System prompt to send, when one is active.
-   * @param options - Turn options; `allowSubagents` and `allowForgetting` are the captured one-shot toggle values.
    * @returns How the turn ended; `"blocked"` when no provider is selected, in
    *   which case no turn was registered and nothing was added to the conversation.
    */
@@ -1155,7 +1146,6 @@ export function useChat() {
       conversationId: string,
       contextMessages: Message[],
       systemPrompt?: string,
-      options?: { allowSubagents?: boolean; allowForgetting?: boolean },
     ): Promise<TurnOutcome> => {
       const context = resolveTurnContext();
 
@@ -1173,8 +1163,6 @@ export function useChat() {
           context,
           contextMessages,
           systemPrompt,
-          options?.allowSubagents === true,
-          options?.allowForgetting === true,
         );
       } finally {
         finishConversationTurn(conversationId, turnController);
@@ -1200,7 +1188,6 @@ export function useChat() {
    * @param conversationId - Conversation that receives the message.
    * @param content - Raw message text, possibly starting with a slash command.
    * @param attachments - Pending attachments, when any.
-   * @param options - Per-turn options; `allowSubagents` and `allowForgetting` are the captured one-shot consents.
    * @returns How the turn ended, without throwing.
    */
   const sendMessageToConversation = useCallback(
@@ -1208,7 +1195,6 @@ export function useChat() {
       conversationId: string,
       content: string,
       attachments?: Attachment[],
-      options?: { allowSubagents?: boolean; allowForgetting?: boolean },
     ): Promise<TurnOutcome> => {
       const state = useChatStore.getState();
 
@@ -1262,10 +1248,6 @@ export function useChat() {
           conversationId,
           [...currentConversation.messages, userMessage],
           activePrompt,
-          {
-            allowSubagents: options?.allowSubagents === true,
-            allowForgetting: options?.allowForgetting === true,
-          },
         );
       } catch (error) {
         if (import.meta.env.DEV) {
@@ -1298,17 +1280,12 @@ export function useChat() {
    *
    * @param content - User message text.
    * @param attachments - Pending attachments, when any.
-   * @param options - Per-turn options; `allowSubagents` and `allowForgetting` come from the composer's one-shot toggles.
    * @returns How the immediate turn ended. Callers that only send (such as
    *   `retry`) may ignore it; the composer needs it to keep its text when
    *   nothing was sent.
    */
   const sendMessage = useCallback(
-    async (
-      content: string,
-      attachments?: Attachment[],
-      options?: { allowSubagents?: boolean; allowForgetting?: boolean },
-    ): Promise<TurnOutcome> => {
+    async (content: string, attachments?: Attachment[]): Promise<TurnOutcome> => {
       // The selection is read once, at call time. Everything after this point is
       // addressed by conversation id, so a later switch cannot redirect the send.
       const conversationId = useChatStore.getState().selectedConversationId;
@@ -1317,12 +1294,7 @@ export function useChat() {
         return "blocked";
       }
 
-      const outcome = await sendMessageToConversation(
-        conversationId,
-        content,
-        attachments,
-        options,
-      );
+      const outcome = await sendMessageToConversation(conversationId, content, attachments);
 
       if (outcome === "success") {
         await drainConversationQueue(conversationId, sendMessageToConversation);
@@ -1364,24 +1336,21 @@ export function useChat() {
   /**
    * Adds the composer's message to the selected conversation's queue.
    *
-   * The raw text, attachments, and one-shot consents are captured here, so a
-   * later toggle change cannot retroactively change an already queued item.
-   * Nothing is persisted until the item becomes a real message.
+   * The raw text and attachments are captured here, and nothing about consent
+   * is: the subagent and forgetting switches are read from Settings when the
+   * queued item becomes a real turn, so a queued message always uses the
+   * current setting instead of the one active when it was written. Nothing is
+   * persisted until the item becomes a real message.
    *
    * @param content - Raw composer text, slash prefix included.
    * @param attachments - Pending attachments, held by reference.
-   * @param options - Per-turn options; `allowSubagents` and `allowForgetting` are captured on the item.
    * @returns Whether the item is now waiting in the queue. `false` means it was
    *   rejected (no selected conversation, or the queue already holds
    *   `MAX_QUEUED_MESSAGES` items), which is what lets the composer keep the
    *   text and attachments the user wrote instead of clearing them.
    */
   const enqueueMessage = useCallback(
-    (
-      content: string,
-      attachments?: Attachment[],
-      options?: { allowSubagents?: boolean; allowForgetting?: boolean },
-    ): boolean => {
+    (content: string, attachments?: Attachment[]): boolean => {
       const conversationId = useChatStore.getState().selectedConversationId;
 
       if (!conversationId) {
@@ -1392,8 +1361,6 @@ export function useChat() {
         id: createQueuedMessageId(),
         content,
         ...(attachments && attachments.length > 0 ? { attachments } : {}),
-        allowSubagents: options?.allowSubagents === true,
-        allowForgetting: options?.allowForgetting === true,
       });
 
       if (!isAccepted) {
@@ -1553,8 +1520,6 @@ export function useChat() {
     isOffline,
     isCompacting,
     canSend,
-    canUseSubagents,
-    canForgetMemory,
     sendMessage,
     stop,
     retry,

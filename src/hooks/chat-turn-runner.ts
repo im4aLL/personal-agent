@@ -72,10 +72,7 @@ export async function drainConversationQueue(
 
       useChatStore.getState().removeQueuedMessage(conversationId, head.id);
 
-      const outcome: TurnOutcome = await send(conversationId, head.content, head.attachments, {
-        allowSubagents: head.allowSubagents,
-        allowForgetting: head.allowForgetting,
-      });
+      const outcome: TurnOutcome = await send(conversationId, head.content, head.attachments);
 
       if (outcome === "success") {
         continue;

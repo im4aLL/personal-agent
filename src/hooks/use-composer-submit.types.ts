@@ -15,18 +15,15 @@ export type SlashItem =
 /**
  * Inputs of {@link useComposerSubmit}.
  *
- * The composer owns its text, attachments, and one-shot consent as component
- * state, so they are passed in instead of being duplicated by the hook.
+ * The composer owns its text and attachments as component state, so they are
+ * passed in instead of being duplicated by the hook. Consent is deliberately
+ * absent: it belongs to Settings, not to one submission.
  */
 export type UseComposerSubmitOptions = {
   /** Current composer text. */
   value: string;
   /** Attachments currently attached to the composer. */
   attachments: Attachment[];
-  /** Whether the one-shot subagent consent is on. */
-  allowSubagents: boolean;
-  /** Whether the one-shot forgetting consent is on. */
-  allowForgetting: boolean;
   /** Whether a turn is running in the visible conversation. */
   isGenerating: boolean;
   /** Whether a manual compaction is running in the visible conversation. */
@@ -43,10 +40,6 @@ export type UseComposerSubmitOptions = {
   setValue: (value: string) => void;
   /** Replaces the composer attachments. */
   setAttachments: (attachments: Attachment[]) => void;
-  /** Sets the one-shot subagent consent. */
-  setAllowSubagents: (value: boolean) => void;
-  /** Sets the one-shot forgetting consent. */
-  setAllowForgetting: (value: boolean) => void;
   /** Opens or closes the slash autocomplete. */
   setSlashOpen: (open: boolean) => void;
   /** Moves the autocomplete highlight. */
@@ -59,11 +52,7 @@ export type UseComposerSubmitOptions = {
    * @returns How the immediate turn ended, so the caller can keep the composer
    *   text when nothing was sent (`"blocked"`) instead of discarding it.
    */
-  sendMessage: (
-    content: string,
-    attachments?: Attachment[],
-    options?: { allowSubagents?: boolean; allowForgetting?: boolean },
-  ) => Promise<TurnOutcome>;
+  sendMessage: (content: string, attachments?: Attachment[]) => Promise<TurnOutcome>;
   /**
    * Queues a message behind the running turn.
    *
@@ -71,11 +60,7 @@ export type UseComposerSubmitOptions = {
    *   rejected (a full queue or no selected conversation), so the caller can
    *   keep the composer text instead of losing it.
    */
-  enqueueMessage: (
-    content: string,
-    attachments?: Attachment[],
-    options?: { allowSubagents?: boolean; allowForgetting?: boolean },
-  ) => boolean;
+  enqueueMessage: (content: string, attachments?: Attachment[]) => boolean;
 };
 
 /**

@@ -17,21 +17,6 @@ export type QueuedMessage = {
   content: string;
   /** Attachments captured at enqueue time, held by reference (no copy of `data`). */
   attachments?: Attachment[];
-  /**
-   * One-shot subagent consent captured when the item was enqueued, so a later
-   * toggle change cannot retroactively approve an already queued message.
-   * Required, not optional: `false` records that the composer had the opt-in
-   * off at enqueue time, and the single construction site always writes it.
-   */
-  allowSubagents: boolean;
-  /**
-   * One-shot forgetting consent captured when the item was enqueued, so the
-   * consent the user gave for this message travels with it and a later toggle
-   * change cannot retroactively approve a destructive tool call.
-   * Required, not optional: `false` records that the composer had the opt-in
-   * off at enqueue time, and the single construction site always writes it.
-   */
-  allowForgetting: boolean;
 };
 
 /**

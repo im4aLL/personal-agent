@@ -117,6 +117,7 @@ Each tool below is off by default and toggled independently in Settings > Tool.
 1. **Web search** - Get a free API key from [Tavily](https://app.tavily.com/home), paste it into Settings > Tool, click "Save", then enable the "Web search" switch.
 2. **URL fetching** - Enable the "URL fetching" switch to let the agent read the content of a URL it's given.
 3. **Google / DuckDuckGo search window** - Enable either switch to let the agent open a dedicated search window. You perform the search yourself (so logins/captchas aren't a problem) and click "Done - send results" when finished; the results are then handed back to the model.
+4. **Auto-approve subagents** - Enable this switch to let model-initiated subagent runs start without the approval dialog. It is off by default, so every run asks first; the per-turn subagent limit still applies.
 
 Tools are unavailable on Gemini-family providers regardless of these settings (see [ARCHITECTURE.md](../ARCHITECTURE.md#10-agentic-tool-calling-web-search--fetch)).
 
@@ -128,7 +129,7 @@ Agent memory is off by default and controlled in Settings > Preferences. It requ
 2. Toggle **Short-term memory** (facts scoped to the current conversation, removed when the conversation is deleted) and **Long-term memory** (facts shared across all conversations) independently. Disabling a type stops new `remember` and `recall` calls for that type but keeps existing rows; an explicit forget of an id the agent already holds still works, and the stored list in Preferences stays available.
 3. Set the **maximum recall result size** (default 500 tokens, range 1-2000). A single recall result never exceeds this cap, including the id each memory carries; oversized matches are truncated or omitted and flagged as truncated.
 4. Use **Stored memories** in Settings > Preferences: it lists the newest 200 memories with their type, content, and date (plus the conversation for a short-term row). Forget one memory with its trash button, or use **Clear short-term**, **Clear long-term**, or **Clear all** - each asks for confirmation and cannot be undone.
-5. The agent can forget a single memory when you ask it to, but only for a message sent with the composer's **Forgetting** toggle on. The toggle is captured when you send the message, and a message queued during a running turn keeps the value it had at enqueue time, so consent for a queued message is fixed when you queue it. Bulk removal stays a user action in Preferences.
+5. Enable **Allow agent to forget memories** in the same Memory block to let the agent's `forget` tool delete one stored memory per call. It is off by default and disabled while the Memory master switch is off; turning it on is a persistent opt-in, and the agent still needs an explicit request from you to delete anything. Bulk removal stays a user action in Preferences.
 
 Memory tools are also unavailable on Gemini-family providers, like all other tools.
 

@@ -20,11 +20,11 @@ export const FORGET_MAX_ID_LENGTH = 100;
  * from a fresh `remember`, no invented ids, ask when several memories could
  * match, and Settings for removing everything - so the model can act safely
  * regardless of consent. The sentence about the missing approval is appended
- * only when this turn carries no consent, mirroring
+ * only when the persistent switch is off, mirroring
  * `buildSubagentToolDescription`: a static request for consent would contradict
- * a turn the user already approved through the composer toggle.
+ * a turn the user already allowed in Settings.
  *
- * @param allowForgetting - Whether the one-shot `Allow forgetting` toggle was on for this turn.
+ * @param allowForgetting - Whether `Allow agent to forget memories` is on in Settings > Preferences.
  * @returns The tool description for this configuration.
  */
 function buildForgetToolDescription(allowForgetting: boolean): string {
@@ -39,16 +39,17 @@ function buildForgetToolDescription(allowForgetting: boolean): string {
     return base;
   }
 
-  return `${base} The user has not approved forgetting for this message. Ask them to turn on Allow forgetting and send the request again.`;
+  return `${base} The user has not allowed agent forgetting. Ask them to turn on Allow agent to forget memories in Settings > Preferences and send the request again.`;
 }
 
 /**
  * Builds the forget tool: one destructive memory operation, consent-gated.
  *
  * The tool deletes exactly one row by primary key. `allowForgetting` is the
- * captured one-shot `Allow forgetting` toggle for this turn and the only
- * approval path: it is never read from settings, storage, prompt text, or model
- * output, so a turn without it refuses even when the model is certain.
+ * persistent `Allow agent to forget memories` switch in Settings > Preferences,
+ * read once when the turn starts, and the only approval path: the composer has
+ * no per-message consent, so a turn with the switch off refuses even when the
+ * model is certain.
  *
  * Deletion needs no conversation scope because an id can only come from
  * `recall`, which already scopes short-term rows to the current conversation, or
@@ -59,16 +60,17 @@ function buildForgetToolDescription(allowForgetting: boolean): string {
  * Every failure is an error-shaped result rather than a throw, so the parent
  * response always continues and the assistant can explain the refusal.
  *
- * @param options - Per-turn options; `allowForgetting` is the captured consent, off by default.
+ * @param options - Per-turn options; `allowForgetting` is the setting value read when the turn started, `false` by default.
  * @returns The configured AI SDK tool definition.
  */
 export function createForgetTool(
   options: {
     /**
-     * Whether the user approved forgetting one memory for this turn.
+     * Whether the user allows agent-initiated forgetting in Settings.
      *
-     * It is the captured one-shot `Allow forgetting` toggle and the only
-     * approval path; it defaults to `false`, so a turn without it refuses.
+     * It is the persistent `Allow agent to forget memories` switch in Settings >
+     * Preferences, read once at turn start, and the only approval path; it
+     * defaults to `false`, so a turn without it refuses.
      */
     allowForgetting?: boolean;
   } = {},
@@ -96,8 +98,9 @@ export function createForgetTool(
       if (!allowForgetting) {
         return {
           error:
-            "Forgetting a memory needs the user's approval. Ask the user to turn on Allow " +
-            "forgetting for their next message and to send it there.",
+            "Forgetting a memory needs the user's permission. Ask the user to turn on " +
+            "Allow agent to forget memories in Settings > Preferences and send the request " +
+            "again.",
         };
       }
 

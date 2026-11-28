@@ -8,12 +8,14 @@ import { Label } from "#components/ui/label";
 import { Switch } from "#components/ui/switch";
 import {
   clearTavilyApiKey,
+  loadAllowSubagents,
   loadCreatePdfEnabled,
   loadDuckDuckGoSearchEnabled,
   loadFetchEnabled,
   loadGoogleSearchEnabled,
   loadTavilyApiKey,
   loadWebSearchEnabled,
+  saveAllowSubagents,
   saveCreatePdfEnabled,
   saveDuckDuckGoSearchEnabled,
   saveFetchEnabled,
@@ -30,6 +32,7 @@ export function WebSearchTab() {
   const [googleSearchEnabled, setGoogleSearchEnabled] = useState(false);
   const [duckDuckGoSearchEnabled, setDuckDuckGoSearchEnabled] = useState(false);
   const [createPdfEnabled, setCreatePdfEnabled] = useState(false);
+  const [allowSubagents, setAllowSubagents] = useState(() => loadAllowSubagents());
   const [apiKey, setApiKey] = useState("");
   const [touched, setTouched] = useState(false);
 
@@ -39,6 +42,7 @@ export function WebSearchTab() {
     setGoogleSearchEnabled(loadGoogleSearchEnabled());
     setDuckDuckGoSearchEnabled(loadDuckDuckGoSearchEnabled());
     setCreatePdfEnabled(loadCreatePdfEnabled());
+    setAllowSubagents(loadAllowSubagents());
     setApiKey(loadTavilyApiKey() ?? "");
   }, []);
 
@@ -81,6 +85,16 @@ export function WebSearchTab() {
     setCreatePdfEnabled(enabled);
     saveCreatePdfEnabled(enabled);
     toast.success(enabled ? "PDF creation enabled" : "PDF creation disabled");
+  }
+
+  function handleToggleAllowSubagents(enabled: boolean) {
+    setAllowSubagents(enabled);
+    saveAllowSubagents(enabled);
+    toast.success(enabled ? "Subagents auto-approved" : "Subagent approval restored", {
+      description: enabled
+        ? "Model-initiated subagent runs start without the approval dialog."
+        : "Model-initiated subagent runs ask for approval again.",
+    });
   }
 
   function handleSaveKey(event: React.FormEvent) {
@@ -197,6 +211,17 @@ export function WebSearchTab() {
           </p>
         </div>
         <Switch checked={createPdfEnabled} onCheckedChange={handleToggleCreatePdf} />
+      </div>
+
+      <div className="flex items-center justify-between gap-4 border-t pt-6">
+        <div>
+          <h3 className="text-base font-medium">Auto-approve subagents</h3>
+          <p className="text-sm text-muted-foreground">
+            Skip the approval dialog for model-initiated subagent runs. Each run still counts
+            against the per-turn subagent limit.
+          </p>
+        </div>
+        <Switch checked={allowSubagents} onCheckedChange={handleToggleAllowSubagents} />
       </div>
     </div>
   );

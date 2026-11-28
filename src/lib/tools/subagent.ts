@@ -136,14 +136,15 @@ function toErrorMessage(error: unknown): string {
  * The budget is the turn-scoped object supplied by the parent turn, so the cap
  * counts every attempt of one user turn; there is no per-instance fallback.
  *
- * The only way to skip the dialog is `allowSubagents === true`, which the
- * composer sets for exactly one turn. Nothing else can approve a run.
+ * The only way to skip the dialog is `allowSubagents === true`, which the user
+ * enables with the `Auto-approve subagents` switch in Settings > Tool. Nothing
+ * else can approve a run.
  *
  * The tool never throws into the parent stream: every failure path, including
  * an unexpected throw, returns an error-shaped result the parent can answer
  * around.
  *
- * @param options - Conversation identity, per-turn approval flag, depth, shared turn budget, research tools, and runtime getter.
+ * @param options - Conversation identity, the Settings approval flag, depth, shared turn budget, research tools, and runtime getter.
  * @returns The `spawnSubagent` tool definition.
  */
 export function createSubagentTool(options: CreateSubagentToolOptions) {
@@ -175,14 +176,13 @@ export function createSubagentTool(options: CreateSubagentToolOptions) {
           };
         }
 
-        // Consent scope: `allowSubagents` is captured once per user turn and
-        // re-passed on every attempt of that turn, so the AI SDK's automatic
-        // in-turn retries keep that turn's consent. The user-facing retry,
-        // regenerate, and edit paths start a new turn with consent off, so they
-        // prompt again.
+        // Consent scope: `allowSubagents` is the Settings > Tool switch read
+        // once when this turn started, so a mid-turn change cannot flip it, and
+        // an in-turn retry keeps the same value. Regenerate, edit, and retry
+        // read the setting again when their own turn starts.
         if (options.allowSubagents === true) {
-          // The user turned on the one-shot toggle before sending. Everything
-          // else about this call still applies.
+          // The user auto-approved subagents in Settings. Everything else about
+          // this call still applies.
           logSubagentTurnFlagApproval({ conversationId, taskChars: task.length });
         } else {
           const decision = await requestSubagentApproval({

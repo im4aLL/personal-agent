@@ -266,10 +266,11 @@ export function cancelConversationApprovals(conversationId: string): void {
 }
 
 /**
- * Logs that the one-shot `Allow subagents` toggle skipped the dialog.
+ * Logs that the `Auto-approve subagents` Settings switch skipped the dialog.
  *
  * The bypass never creates an approval request, so this is the only audit trail
- * proving the skip came from the user's explicit toggle for this turn.
+ * proving the skip came from the user's standing opt-in rather than from a
+ * missing gate.
  *
  * @param details - Conversation id and task length of the skipped request.
  */

@@ -143,16 +143,16 @@ export type SubagentTurnBudget = {
 /**
  * Options of {@link createSubagentTool}.
  *
- * `allowSubagents` is the captured value of the composer's one-shot toggle for
- * this turn. It is the only way to skip the approval dialog, and it is never
- * read from settings, storage, prompt text, or model output.
+ * `allowSubagents` is the `Auto-approve subagents` switch in Settings > Tool,
+ * read once when the turn starts. It is the only way to skip the approval
+ * dialog, and it is never derived from prompt text or model output.
  */
 export type CreateSubagentToolOptions = {
   /** Source conversation id; always supplied by the tool registry. */
   conversationId?: string | null;
   /** Source conversation title shown in the approval dialog. */
   conversationTitle?: string;
-  /** Whether the user turned on the one-shot `Allow subagents` toggle for this turn. */
+  /** Whether the user auto-approves subagent runs in Settings > Tool. */
   allowSubagents?: boolean;
   /** Current nesting depth; the parent tool set runs at depth `0`. */
   depth?: number;

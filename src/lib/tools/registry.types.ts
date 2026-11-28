@@ -3,28 +3,30 @@ import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.t
 /**
  * Input of {@link buildEnabledTools}.
  *
- * `allowSubagents` is the composer's one-shot `Allow subagents` toggle captured
- * at send time. It defaults to `false`, and regenerate, edit, and retry never
- * pass it, so those turns prompt again.
+ * `allowSubagents` is the `Auto-approve subagents` switch in Settings > Tool,
+ * read once when the turn starts. It defaults to `false`, so model-initiated
+ * runs ask for approval in the dialog, and every turn starter - send, queued
+ * drain, regenerate, edit, and retry - reads the setting the same way.
  *
- * `allowForgetting` is the composer's one-shot `Allow forgetting` toggle,
- * captured at send time on the same terms: it defaults to `false`, and only the
- * turn the user approved carries it. Consent for one destructive action never
- * implies consent for the other, so the two flags travel independently.
+ * `allowForgetting` is the `Allow agent to forget memories` switch in Settings >
+ * Preferences, read at the same moment on the same terms: it defaults to
+ * `false`, so the `forget` tool refuses until the user opts in. Permission for
+ * one destructive action never implies permission for the other, so the two
+ * flags travel independently.
  */
 export type BuildEnabledToolsOptions = {
   /** Source conversation id, used by scoped memory tools and the Opencode Go session header. */
   conversationId?: string | null;
   /** Source conversation title shown in the subagent approval dialog. */
   conversationTitle?: string;
-  /** Whether the user approved subagent runs for this turn; only `true` skips the dialog. */
+  /** Whether the user auto-approves subagent runs in Settings; only `true` skips the dialog. */
   allowSubagents?: boolean;
   /**
-   * Whether the user approved forgetting one memory for this turn.
+   * Whether the user allows agent-initiated forgetting in Settings.
    *
-   * It is the composer's one-shot `Allow forgetting` toggle captured at send
-   * time and the only approval path of the `forget` tool; regenerate, edit, and
-   * retry never pass it, so those turns refuse again. It defaults to `false`.
+   * It is the `Allow agent to forget memories` switch in Settings > Preferences,
+   * read once at turn start, and the only approval path of the `forget` tool.
+   * It defaults to `false`.
    */
   allowForgetting?: boolean;
   /** Current nesting depth; `0` for a parent turn. */

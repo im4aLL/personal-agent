@@ -12,6 +12,8 @@ export const MEMORY_ENABLED_KEY = "personal-agent:memory-enabled";
 export const SHORT_TERM_MEMORY_ENABLED_KEY = "personal-agent:short-term-memory-enabled";
 export const LONG_TERM_MEMORY_ENABLED_KEY = "personal-agent:long-term-memory-enabled";
 export const MEMORY_TOKEN_CAP_KEY = "personal-agent:memory-token-cap";
+export const ALLOW_FORGETTING_KEY = "personal-agent:allow-forgetting";
+export const ALLOW_SUBAGENTS_KEY = "personal-agent:allow-subagents";
 export const TAVILY_API_KEY_KEY = "personal-agent:tavily-api-key";
 export const CHAT_FIXED_WIDTH_KEY = "personal-agent:chat-fixed-width";
 const SHOW_MESSAGE_ICONS_KEY = "personal-agent:show-message-icons";
@@ -312,6 +314,49 @@ export function saveMemoryTokenCap(cap: number): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+/**
+ * Reads the Settings > Preferences switch that lets the `forget` tool delete one
+ * memory for any turn.
+ *
+ * It defaults to `false`, so the tool refuses until the user opts in.
+ *
+ * @returns `true` when the user has opted into agent-initiated forgetting.
+ */
+export function loadAllowForgetting(): boolean {
+  return loadBooleanFlag(ALLOW_FORGETTING_KEY);
+}
+
+/**
+ * Persists the Settings > Preferences switch that lets the `forget` tool delete
+ * one memory for any turn.
+ *
+ * @param enabled - `true` when the agent may forget a memory without a per-message prompt.
+ */
+export function saveAllowForgetting(enabled: boolean): void {
+  saveBooleanFlag(ALLOW_FORGETTING_KEY, enabled);
+}
+
+/**
+ * Reads the Settings > Tool switch that lets model-initiated subagent runs skip
+ * the approval dialog.
+ *
+ * It defaults to `false`, so a fresh install still asks before every spawn.
+ *
+ * @returns `true` when the user has opted into automatic subagent approval.
+ */
+export function loadAllowSubagents(): boolean {
+  return loadBooleanFlag(ALLOW_SUBAGENTS_KEY);
+}
+
+/**
+ * Persists the Settings > Tool switch that skips the subagent approval dialog.
+ *
+ * @param enabled - `true` when model-initiated subagent runs need no approval.
+ */
+export function saveAllowSubagents(enabled: boolean): void {
+  saveBooleanFlag(ALLOW_SUBAGENTS_KEY, enabled);
 }
 
 export function loadTavilyApiKey(): string | null {
