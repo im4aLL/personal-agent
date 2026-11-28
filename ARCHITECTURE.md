@@ -116,6 +116,7 @@ flowchart LR
         C7[per-conversation summary + summarizedUpToId for context compaction]
         C8[transient: conversationActivity per in-flight turn, in memory only]
         C9[transient: messageToolActivity tool counts per assistant message, in memory only]
+        C10[transient: compactingConversations manual compaction window, in memory only]
     end
 
     subgraph AgentsState["useAgentsStore state"]
@@ -133,6 +134,7 @@ flowchart LR
     CS --- C7
     CS --- C8
     CS --- C9
+    CS --- C10
     AS --- A1
     AS --- A2
     AS --- A3
@@ -140,11 +142,14 @@ flowchart LR
 
 Key selectors and consumers:
 
-- `selectSelectedConversation(state)` (chat.ts:1369) drives `ChatArea` and `useChat`.
+- `selectSelectedConversation(state)` (store/chat.ts) drives `ChatArea` and `useChat`.
+- Selecting a sidebar row seeds its conversation from the row's real summary when the conversation row is not in the store yet (`selectConversationFromSummary`; search hits render straight from summaries and can name a conversation that no date group has seeded), so no conversation is ever created with a placeholder title.
 - `getSelectedModelInfo(state)` resolves the active model for message metadata.
 - `MessageBubble` subscribes to its own `messageToolActivity[message.id]` entry only, so a streaming turn that calls tools never re-renders the other messages; `MessageList` must not select the whole map.
 - Store actions wrap persistence: chat actions call `turso-repository`, agents actions call `agent-repository`, provider actions call `providerStorage` + `providerSync`.
+- `forkConversation(sourceId, upToMessageId?)` copies a conversation through the pure builder in `store/chat-fork.ts`, inserts the copy at the head of `conversations` and `today`, marks it loaded, selects it, and persists it with `saveConversation` (conversation row plus every copied message row in one batched call). It is `null`-returning and never mutates the source conversation.
 - `useChat` (hooks/use-chat.ts) is the only orchestrator that crosses both stores to compose the system prompt.
+- `useForkConversation` (hooks/use-fork-conversation.ts) is the only orchestrator for forking: it owns the busy guard (turn in flight, manual compaction window, streaming message, or messages still loading), the lazy message load with two distinct post-await error outcomes (a load-failure toast, and a separate "no longer exists" toast when the source row is gone), the store call, the toasts, and the navigation to `/`.
 
 ## 4. Chat send flow (frontend -> Rust proxy -> AI provider)
 
@@ -179,11 +184,11 @@ sequenceDiagram
 
 Details:
 
-- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly (use-chat.ts:673).
+- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly. The choice is made by `shouldUseProxy` (lib/providers.ts) and applied in `streamAssistantTurn` (`hooks/use-chat.ts`).
 - A stream counts as complete only when the provider sent a finish reason. A clean close without one (an upstream gateway or network layer cutting the SSE body during a long thinking phase) is retried up to 2 times; if every attempt is interrupted, the longest partial output is restored so the turn ends with a visible error instead of a silently truncated answer. A finish reason of `length` reports an output-limit error rather than a complete answer.
 - `proxyFetch` (lib/ai.ts) converts a standard `fetch` signature into a Tauri channel stream, and maps `AbortSignal` to `invoke("abort_stream")`.
 - Streaming chunks are appended to the message in the store, so the UI updates per token.
-- Turn activity and abort ownership live outside component instances: `conversationActivity` (`store/chat-transient.ts`) holds one entry per conversation with a turn in flight, and the `AbortController` registry lives in `hooks/chat-stream-lifecycle.ts`. `useChat` registers the turn before the first request (so the sidebar spinner covers auto-compaction too), updates its phase (`thinking` / `streaming` / `tool`) from stream parts, and clears it in a single `finally`; `deleteConversation` also clears the entry of a deleted conversation, so a row cannot leave an orphaned spinner behind. Switching conversations therefore neither hides a running turn nor breaks its stop button. None of this state is persisted.
+- Turn activity and abort ownership live outside component instances: `conversationActivity` (`store/chat-transient.ts`) holds one entry per conversation with a turn in flight, `compactingConversations` in the same slice holds the ids of conversations with a manual compaction running, and the `AbortController` registry lives in `hooks/chat-stream-lifecycle.ts`. `useChat` registers the turn before the first request (so the sidebar spinner covers auto-compaction too), updates its phase (`thinking` / `streaming` / `tool`) from stream parts, and clears it in a single `finally`; `compactNow` marks and clears the compaction window in the same slice, which is how the composer disable state and the fork busy guard see a compaction that has no turn and no streaming message. `deleteConversation` also clears the activity, compaction, and tool-activity entries of a deleted conversation, so a row cannot leave an orphaned spinner or a permanently blocked fork behind. Switching conversations therefore neither hides a running turn nor breaks its stop button. None of this state is persisted.
 - Before the request is sent, `buildOutgoingContext` (lib/context.ts) collapses history into `[persisted summary] + [raw tail]` when a summary exists and its cutoff message is still present; otherwise it sends full history. If estimated tokens exceed 70% of the resolved context window and no valid summary covers the history, auto-compaction runs first (see section 9) before the real request goes out.
 - Non-Gemini providers get `tools: { fetchUrl, webSearch?, googleSearch?, duckduckgoSearch?, remember?, recall? }` (built by `buildEnabledTools`, gated on stored API keys/toggles; memory tools additionally require the master memory switch plus a configured Turso database and receive the current `conversationId` for short-term scoping) with `stopWhen: stepCountIs(8)`, so the model can call tools mid-stream and receive results back in the same `streamText` run.
 - When memory is enabled, a short tool-use instruction is appended to the system prompt (never any stored memory rows); the prompt is rebuilt from live store state at every send/regenerate/edit so Preferences changes apply to the next request without a reload.
@@ -226,11 +231,10 @@ Data mapping:
 - Provider deletion is tombstoned: `providerStorage` keeps a `deleted-provider-ids` list in localStorage, and `providerSync.mergeAndApply` skips any id in that list (deleting a stale remote copy if one resurfaces) so a provider the user deleted is never resurrected by a later sync. Tombstones are dropped once the provider is gone from both sides.
 - `runMigrations()` (turso-repository.ts) versions the schema through the `schema_meta` table (currently version 8; v7 dropped the transient `messages.reasoning` column, v8 added the `memories` table with dedup/retrieval indexes for opt-in agent memory).
 - Tables: `conversations` (incl. `summary`, `summarized_up_to_id`), `messages`, `memories`, `user_instructions`, `skills`, `custom_agents`, `provider_configs`, `schema_meta`.
+- A fork is persisted as a brand-new conversation row plus new message rows: there is no lineage column, no schema change, and the title prefix `Forked from ...` is the only origin marker. Tags are copied, while pin state, transient turn state (`conversationActivity`, `messageToolActivity`), message `status`/`error`, and streaming state are not. A trailing assistant message that carries only an error is dropped, and nothing is forked when that empties the copy. The compaction summary is carried only when the copied range covers its cutoff message, and `summarizedUpToId` is remapped to the fork's own message id.
 - SQL is written by hand with `?` placeholders; there is no ORM.
 - All CRUD is guarded by `getTursoConfig()` - without a Turso URL/token in localStorage, persistence is a no-op and the app runs in memory only.
 - The `memories` table holds both memory types (`short_term` scoped to one conversation via `conversation_id`/`scope_key`, `long_term` global with `NULL` conversation id). SQLite foreign keys are not enforced on the Turso request path, so `deleteConversation()` explicitly deletes scoped memories before messages and the conversation row.
-- SQL is written by hand with `?` placeholders; there is no ORM.
-- All CRUD is guarded by `getTursoConfig()` - without a Turso URL/token in localStorage, persistence is a no-op and the app runs in memory only.
 
 ## 6. Rust backend (src-tauri)
 
@@ -289,13 +293,14 @@ Path aliases (tsconfig.json): `#components/*`, `#lib/*`, `#hooks/*`, `#store/*`.
 flowchart TD
     SRC[src] --> PAGES[pages: chat.tsx, settings.tsx]
     SRC --> COMP[components]
-    SRC --> STORE[store: chat.ts, chat-transient.ts, agents.ts, chat-helpers.ts]
-    SRC --> HOOKS[hooks: use-chat.ts, chat-stream-lifecycle.ts, use-mobile.ts]
+    SRC --> STORE[store: chat.ts, chat-transient.ts, chat-fork.ts, agents.ts, chat-helpers.ts]
+    SRC --> HOOKS[hooks: use-chat.ts, use-fork-conversation.ts, chat-stream-lifecycle.ts, use-mobile.ts]
     SRC --> LIB[lib]
     COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, tool-activity, empty-state]
     COMP --> SET[settings: data-tab, providers-list, provider-form, provider-sync dialogs, web-search-tab, preferences-tab, database-requirement, agents-tab, agent-dialogs, appearance-tab]
     COMP --> UI[ui: shadcn-style primitives]
     LIB --> TOOLS[tools: web-search, google-search, duckduckgo-search, fetch-url, remember, recall, search-window, proxy-request]
+    LIB --> IDS[ids.ts: conversation and message id factories]
     LIB --> TYPES[types/chat.ts: Message, Conversation, UserInstruction, Skill, CustomAgent; types/memory.ts: MemoryType, MemoryRecord, RecallResult]
 ```
 
@@ -306,10 +311,12 @@ Responsibilities by layer:
 - **components/settings** - settings UI with local component state; calls store actions.
 - **components/ui** - reusable shadcn/ui primitives (button, dialog, sidebar, combobox, etc.).
 - **components/chat-width-provider** - React context for the fixed-vs-full chat column width toggle, persisted via `lib/config.ts`.
-- **store** - zustand stores that own state + orchestrate persistence; `chat-transient.ts` is the exception on the persistence side, holding the in-memory-only turn activity slice.
+- **store** - zustand stores that own state + orchestrate persistence; `chat-transient.ts` is the exception on the persistence side, holding the in-memory-only turn activity, manual compaction window, and tool activity slice.
+- **store/chat-fork** - pure conversation copy semantics: cut point, new ids, sequential timestamps, title rules, and the summary remap. It imports no store and no repository, which keeps the oversized `store/chat.ts` down to one thin action and keeps the copy rules in one place.
 - **hooks/use-chat** - chat orchestration (streaming, retries, title generation, offline handling, context compaction).
+- **hooks/use-fork-conversation** - fork orchestration only: the busy guard, the lazy message load (whose post-await path distinguishes a load failure from a source that no longer exists), the store call, the toasts, and the redirect to `/`. Both fork entry points (header button, per-message action) share it.
 - **hooks/chat-stream-lifecycle** - the turn lifecycle writer while a turn is in flight: per-conversation `AbortController` registry plus start / phase / finish / abort functions that keep activity honest across conversation switches. `store/chat.ts` clears the entry of a deleted conversation separately, as an orphan guard.
-- **lib** - stateless infrastructure: Turso wire client, repositories, provider storage/encryption/sync, Tauri proxy fetch, config keys, download helpers, AI SDK glue, context/token estimation (`context.ts`).
+- **lib** - stateless infrastructure: Turso wire client, repositories, provider storage/encryption/sync, Tauri proxy fetch, config keys, download helpers, AI SDK glue, context/token estimation (`context.ts`), and the conversation/message id factories (`ids.ts`).
 - **lib/tools** - AI SDK `tool()` definitions the model can call mid-stream, each individually toggled on in Settings > Tool: `fetchUrl` (proxied GET + HTML-to-text), `webSearch` (Tavily API, also needs a saved API key), `googleSearch`/`duckduckgoSearch` (drive the Rust scripted-webview scrape via `search-window.ts`), `proxy-request` (shared `invoke("proxy")` wrapper). Memory tools `remember`/`recall` (Settings > Preferences master switch + Turso required) persist to the `memories` table via `memory-repository.ts`; see section 11.
 - **lib/types/memory.ts** - shared `MemoryType` (`short_term` | `long_term`), `MemoryRecord`, and the bounded `RecallResult` returned to the model.
 
@@ -359,7 +366,7 @@ flowchart TD
     INVALIDATE --> CHECK
 ```
 
-- Auto-compaction runs inline in `use-chat.ts` right before a request would exceed the threshold; a manual "Compact" button (`compactNow`) in `MessageInput` triggers the same `runCompaction` path on demand, both guarded by their own `AbortController`.
+- Auto-compaction runs inline in `use-chat.ts` right before a request would exceed the threshold; a manual "Compact" button (`compactNow`) in `MessageInput` triggers the same `runCompaction` path on demand. The two paths differ in their abort wiring: manual compaction runs under a dedicated signal that nothing aborts today, while auto-compaction shares the turn's signal and is abortable through Stop. The manual window is mirrored into the transient `compactingConversations` set, so sending and forking stay blocked for the whole compaction call rather than only for the turn.
 - A fixed-size raw tail (`compactionTailSize`) is always kept unsummarized so the most recent turns stay verbatim in context even immediately after compaction.
 - If compaction itself fails (e.g. provider error), the send proceeds with full history rather than blocking the message.
 - `ContextUsageIndicator` (message-input.tsx) surfaces the same `estimateTokens`/`resolveContextWindow` numbers live in the UI so the user sees usage before it triggers compaction.

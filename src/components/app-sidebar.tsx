@@ -30,7 +30,7 @@ import { abortConversationTurn } from "#hooks/chat-stream-lifecycle";
 import { searchConversations } from "#lib/turso-repository";
 import type { Conversation, ConversationSummary } from "#lib/types/chat";
 import { cn } from "#lib/utils";
-import { useChatStore } from "#store/chat";
+import { toConversationSummary, useChatStore } from "#store/chat";
 import type { ConversationActivity } from "#store/chat-transient.types";
 import { version } from "../../package.json";
 import { PersonalAgentLogo } from "./personal-agent-logo";
@@ -153,7 +153,9 @@ export function AppSidebar() {
   const selectedConversationId = useChatStore((state) => state.selectedConversationId);
   const isHistoryLoading = useChatStore((state) => state.isHistoryLoading);
   const isHistoryLoaded = useChatStore((state) => state.isHistoryLoaded);
-  const selectConversation = useChatStore((state) => state.selectConversation);
+  const selectConversationFromSummary = useChatStore(
+    (state) => state.selectConversationFromSummary,
+  );
   const createConversation = useChatStore((state) => state.createConversation);
   const renameConversation = useChatStore((state) => state.renameConversation);
   const deleteConversation = useChatStore((state) => state.deleteConversation);
@@ -358,7 +360,9 @@ export function AppSidebar() {
               tooltip={conversation.title}
               isActive={selectedConversationId === conversation.id}
               onClick={() => {
-                selectConversation(conversation.id);
+                // Search hits render from summaries alone, so the row may not be
+                // in `conversations` yet; the action seeds it from this metadata.
+                selectConversationFromSummary(toConversationSummary(conversation));
                 navigate("/");
               }}
               className="pr-14"

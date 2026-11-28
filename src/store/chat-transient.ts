@@ -95,14 +95,15 @@ function clearMessageActivity(set: ChatTransientSet, messageId: string): void {
 }
 
 /**
- * Creates the in-memory transient slice holding per-conversation turn activity
- * and per-assistant-message tool activity.
+ * Creates the in-memory transient slice holding per-conversation turn activity,
+ * manual compaction windows, and per-assistant-message tool activity.
  *
- * The slice holds no persistence. It has two writers: conversation activity is
- * updated by the turn lifecycle in `hooks/chat-stream-lifecycle.ts`, while tool
- * activity is recorded from the stream loop in `hooks/use-chat.ts`. `store/chat.ts`
- * additionally clears both as orphan guards when a message or conversation is
- * removed or replaced.
+ * The slice holds no persistence. It has three writers: conversation activity is
+ * updated by the turn lifecycle in `hooks/chat-stream-lifecycle.ts`, the
+ * compaction window by `compactNow` in `hooks/use-chat.ts`, and tool activity
+ * from the stream loop in `hooks/use-chat.ts`. `store/chat.ts` additionally
+ * clears all three as orphan guards when a message or conversation is removed or
+ * replaced.
  *
  * @param set - Store setter used to apply slice updates.
  * @param get - Store reader used for decisions that must stay outside the updater.
@@ -115,6 +116,7 @@ export function createChatTransientSlice(
   return {
     conversationActivity: {},
     messageToolActivity: {},
+    compactingConversations: new Set(),
 
     setConversationActivity: (conversationId, activity) => {
       set((state) => {
@@ -139,6 +141,26 @@ export function createChatTransientSlice(
             [conversationId]: activity,
           },
         };
+      });
+    },
+
+    setConversationCompacting: (conversationId, compacting) => {
+      set((state) => {
+        if (state.compactingConversations.has(conversationId) === compacting) {
+          // Same idiom as the activity clear above: a write that changes
+          // nothing keeps state identity so no subscriber is notified.
+          return state;
+        }
+
+        const nextCompacting = new Set(state.compactingConversations);
+
+        if (compacting) {
+          nextCompacting.add(conversationId);
+        } else {
+          nextCompacting.delete(conversationId);
+        }
+
+        return { compactingConversations: nextCompacting };
       });
     },
 

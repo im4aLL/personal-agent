@@ -307,6 +307,12 @@ export function useChat() {
   const isGenerating = useChatStore((state) =>
     conversationId ? Boolean(state.conversationActivity[conversationId]) : false,
   );
+  // Derived from the same transient slice as `isGenerating`, so a manual
+  // compaction is visible to every consumer of the store (the composer and the
+  // fork guard) instead of only to this hook instance.
+  const isCompacting = useChatStore((state) =>
+    conversationId ? state.compactingConversations.has(conversationId) : false,
+  );
   const providers = useChatStore((state) => state.providers);
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
@@ -320,6 +326,7 @@ export function useChat() {
   const resetMessageToolActivity = useChatStore((state) => state.resetMessageToolActivity);
   const setConversationTitle = useChatStore((state) => state.setConversationTitle);
   const setConversationSummary = useChatStore((state) => state.setConversationSummary);
+  const setConversationCompacting = useChatStore((state) => state.setConversationCompacting);
   const persistConversation = useChatStore((state) => state.persistConversation);
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const regenerateMessage = useChatStore((state) => state.regenerate);
@@ -367,7 +374,6 @@ export function useChat() {
   const [lastRecallTokens, setLastRecallTokens] = useState(0);
 
   const [isOffline, setIsOffline] = useState(false);
-  const [isCompacting, setIsCompacting] = useState(false);
   const compactAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -504,6 +510,13 @@ export function useChat() {
       return;
     }
 
+    // Second compaction for the same conversation while the first is still
+    // awaiting would let the first `finally` clear the shared window, so an
+    // overlapping run is rejected instead of stacking.
+    if (useChatStore.getState().compactingConversations.has(conversation.id)) {
+      return;
+    }
+
     const contextMessages = conversation.messages;
     if (compactionTailSize(contextMessages.length) <= 0) {
       toast.error("Not enough messages to compact");
@@ -511,10 +524,14 @@ export function useChat() {
     }
 
     compactAbortControllerRef.current = new AbortController();
-    setIsCompacting(true);
     const toastId = toast.loading("Compacting context...");
 
     try {
+      // The compaction window lives in the transient slice, not in this hook, so
+      // the composer and the fork guard see the same authoritative signal. Set
+      // inside the `try` so a throw cannot leave the conversation flagged.
+      setConversationCompacting(conversation.id, true);
+
       const result = await runCompaction(
         conversation.id,
         contextMessages,
@@ -534,10 +551,10 @@ export function useChat() {
       }
     } finally {
       toast.dismiss(toastId);
-      setIsCompacting(false);
+      setConversationCompacting(conversation.id, false);
       compactAbortControllerRef.current = null;
     }
-  }, [conversation, activeProvider, runCompaction]);
+  }, [conversation, activeProvider, runCompaction, setConversationCompacting]);
 
   /**
    * Runs the assistant turn itself: compaction, streaming, retries, title

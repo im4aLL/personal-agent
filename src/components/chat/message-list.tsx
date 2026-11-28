@@ -11,9 +11,14 @@ import { MessageBubble } from "./message-bubble";
 interface MessageListProps {
   conversation: Conversation;
   fixedWidth: boolean;
+  /**
+   * Creates a fork of the conversation ending at one message.
+   * Omitted when forking is not allowed, so no message renders the action.
+   */
+  onForkFromMessage?: (messageId: string) => void;
 }
 
-export function MessageList({ conversation, fixedWidth }: MessageListProps) {
+export function MessageList({ conversation, fixedWidth, onForkFromMessage }: MessageListProps) {
   const { retry, regenerate, editMessage, isGenerating } = useChat();
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -84,6 +89,11 @@ export function MessageList({ conversation, fixedWidth }: MessageListProps) {
             }
             onEdit={
               message.role === "user" ? (content) => editMessage(message.id, content) : undefined
+            }
+            onFork={
+              onForkFromMessage && message.status !== "error"
+                ? () => onForkFromMessage(message.id)
+                : undefined
             }
           />
         ))}

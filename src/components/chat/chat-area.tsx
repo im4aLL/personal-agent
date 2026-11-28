@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useChatWidth } from "#components/chat-width-provider";
+import { useForkConversation } from "#hooks/use-fork-conversation";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
 import { ChatHeader } from "./chat-header";
 import { EmptyState } from "./empty-state";
@@ -15,6 +16,7 @@ export function ChatArea() {
   const setConversationTags = useChatStore((state) => state.setConversationTags);
   const togglePin = useChatStore((state) => state.togglePin);
   const { fixedWidth } = useChatWidth();
+  const { forkConversation, forkFromMessage, canFork } = useForkConversation();
 
   const existingTags = useMemo(() => {
     const all = new Set<string>();
@@ -39,8 +41,14 @@ export function ChatArea() {
         existingTags={existingTags}
         onTagsChange={(tags) => setConversationTags(selectedConversation.id, tags)}
         onTogglePin={() => togglePin(selectedConversation.id)}
+        onFork={forkConversation}
+        forkDisabled={!canFork}
       />
-      <MessageList conversation={selectedConversation} fixedWidth={fixedWidth} />
+      <MessageList
+        conversation={selectedConversation}
+        fixedWidth={fixedWidth}
+        onForkFromMessage={canFork ? forkFromMessage : undefined}
+      />
       <MessageInput key={selectedConversation.id} />
     </div>
   );

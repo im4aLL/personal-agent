@@ -8,6 +8,7 @@ import {
   saveSelectedModel,
   toStoredModelSelection,
 } from "#lib/config";
+import { createConversationId } from "#lib/ids";
 import * as providerEncryption from "#lib/providerEncryption";
 import type { ProviderRecord } from "#lib/providerStorage";
 import * as providerStorage from "#lib/providerStorage";
@@ -29,10 +30,14 @@ import {
   truncateMessages,
 } from "#lib/turso-repository";
 import type { Conversation, ConversationSummary, Message, MessageModelInfo } from "#lib/types/chat";
+import { buildForkedConversation } from "./chat-fork";
 import { applyMessageEdit, isSummaryInvalidatedBy, regenerateMessages } from "./chat-helpers";
 import { createChatTransientSlice } from "./chat-transient";
 import type { ChatTransientSlice } from "./chat-transient.types";
 
+// Re-exported here so existing imports (#store/chat) keep working after the id
+// generators moved to lib/ids.ts, which chat-fork.ts can import without a cycle.
+export { createConversationId, createMessageId } from "#lib/ids";
 export type { ConnectionMode, ProviderInput };
 
 const PROVIDER_SYNC_KEY_STORAGE_KEY = "personal-agent:provider-sync-key";
@@ -81,11 +86,48 @@ export type ChatState = {
   providerSyncSummary: MergeSummary | null;
   providerSyncPending: boolean;
   disabledModels: Set<string>;
+  /**
+   * Selects a conversation and lazily loads its messages.
+   *
+   * Sets `selectedConversationId` unconditionally, including to `null`, and
+   * starts `loadMessagesForConversation` only when the id has no loaded marker
+   * yet. A load already in flight is left alone, because that action has its
+   * own guard.
+   *
+   * @param id - Conversation to select, or `null` to clear the selection.
+   */
   selectConversation: (id: string | null) => void;
+  /**
+   * Selects a conversation from sidebar metadata, seeding its row first.
+   *
+   * Search results render straight from `ConversationSummary` rows, so a hit can
+   * name a conversation that no date group has seeded into `conversations` yet
+   * (an older month that was never expanded). The lazy message load only updates
+   * an existing row, so without seeding the chat area would show the empty state.
+   * The row is inserted from the real summary - title, pin, tags, timestamps -
+   * instead of a placeholder title, and only when no row with that id is in the
+   * store, so an existing conversation is never replaced by a messages-less copy.
+   *
+   * @param summary - Sidebar metadata of the conversation to select.
+   */
+  selectConversationFromSummary: (summary: ConversationSummary) => void;
   setSelectedModel: (providerId: string, modelId: string) => void;
   setConversations: (conversations: Conversation[]) => void;
   setThinkingLevel: (level: string) => void;
   createConversation: (selectAfterCreate?: boolean) => string;
+  /**
+   * Creates a fork of one conversation and selects it.
+   *
+   * Inserts a new conversation at the head of `conversations` and `today`,
+   * marks it loaded, and persists it with `saveConversation` when Turso is
+   * configured. The source conversation is never mutated.
+   *
+   * @param sourceId - Conversation to copy. Its messages must already be loaded.
+   * @param upToMessageId - Last message to copy, or `null`/omitted for a whole fork.
+   * @returns Id of the new conversation, or `null` when the source is unknown,
+   *   its messages are not loaded, or there is nothing to copy.
+   */
+  forkConversation: (sourceId: string, upToMessageId?: string | null) => string | null;
   renameConversation: (id: string, title: string) => void;
   deleteConversation: (id: string) => void;
   togglePin: (id: string) => void;
@@ -111,6 +153,17 @@ export type ChatState = {
   editMessage: (conversationId: string, messageId: string, content: string) => void;
   persistConversation: (conversationId: string) => void;
   loadHistory: () => Promise<void>;
+  /**
+   * Loads messages and compaction metadata into an existing conversation row.
+   *
+   * It updates an existing row only and never re-creates an absent
+   * conversation: a row that disappears while the load is in flight was
+   * deleted, or dropped by a history reload, so the load gives up its loading
+   * flag, its loaded marker, and a selection that names that id instead of
+   * inserting an orphan row.
+   *
+   * @param conversationId - Conversation whose messages are loaded lazily.
+   */
   loadMessagesForConversation: (conversationId: string) => Promise<void>;
   loadMonthConversations: (month: string, limit?: number) => Promise<void>;
   loadMoreMonthConversations: (month: string) => Promise<void>;
@@ -328,14 +381,6 @@ function clearStoredProviderSyncKey(): void {
   }
 }
 
-export function createConversationId(): string {
-  return `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-export function createMessageId(): string {
-  return `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 export function getSelectedModelInfo(
   state: Pick<ChatState, "providers" | "selectedModel">,
 ): MessageModelInfo {
@@ -368,6 +413,46 @@ function updateConversation(
       ? updater({ ...conversation, updatedAt: new Date() })
       : conversation,
   );
+}
+
+/**
+ * Returns a copy of a set without one value.
+ *
+ * Store slices replace sets instead of mutating them, so removing a value in
+ * place would leave the previous state object aliasing the changed set.
+ *
+ * @param values - Set to copy.
+ * @param value - Value to remove; a missing value is a no-op.
+ * @returns A new set without `value`.
+ */
+function withoutValue<T>(values: Set<T>, value: T): Set<T> {
+  const next = new Set(values);
+  next.delete(value);
+  return next;
+}
+
+/**
+ * Projects a conversation onto the shape the sidebar rows carry.
+ *
+ * Sidebar rows hold metadata only: no messages, no compaction summary, and no
+ * cutoff id. Every conversation-creating path goes through this mapping so the
+ * field list cannot drift between them; the field references (including `tags`)
+ * are shared like they are in every other conversation action, and nothing
+ * mutates them in place. The sidebar also uses it to turn a rendered row back
+ * into the summary the selection action takes.
+ *
+ * @param conversation - Full conversation to project.
+ * @returns The summary used for the `today`, `yesterday`, and month groups.
+ */
+export function toConversationSummary(conversation: Conversation): ConversationSummary {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    pinned: conversation.pinned,
+    tags: conversation.tags,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt,
+  };
 }
 
 const initialProviders = loadProviderState();
@@ -409,6 +494,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  selectConversationFromSummary: (summary) => {
+    const isStored = get().conversations.some((conversation) => conversation.id === summary.id);
+
+    // Seed first: `loadMessagesForConversation` only updates a row that exists.
+    // A row that is already stored is left untouched, so a normal click keeps
+    // state identity instead of notifying every subscriber for a no-op write.
+    if (!isStored) {
+      set((state) => ({
+        conversations: [
+          ...state.conversations,
+          // Appended at the tail, not at the head like a new conversation: this
+          // is old history, and no consumer reads `conversations` order - the
+          // sidebar and the pinned list sort by `updatedAt`.
+          //
+          // Only the summary fields are spread in, exactly like the rows built
+          // by `loadHistory`. Adding `summary`/`summarizedUpToId` here would make
+          // `saveConversation` take its summary-aware INSERT branch and null the
+          // persisted compaction summary on a pin, rename, or tag change before
+          // the load installs the real values.
+          { ...summary, messages: [] },
+        ],
+      }));
+    }
+
+    // Selection and the lazy message load stay owned by `selectConversation`.
+    get().selectConversation(summary.id);
+  },
+
   createConversation: (selectAfterCreate = false) => {
     const id = createConversationId();
     const now = new Date();
@@ -424,14 +537,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       updatedAt: now,
     };
 
-    const newSummary: ConversationSummary = {
-      id,
-      title: DEFAULT_CONVERSATION_TITLE,
-      pinned: false,
-      tags: [],
-      createdAt: now,
-      updatedAt: now,
-    };
+    const newSummary = toConversationSummary(newConversation);
 
     set((state) => ({
       conversations: [newConversation, ...state.conversations],
@@ -441,6 +547,49 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
 
     return id;
+  },
+
+  forkConversation: (sourceId, upToMessageId) => {
+    const state = get();
+
+    // Messages load lazily, so an unloaded conversation would fork to nothing.
+    // The caller (`useForkConversation`) loads them first and reports the
+    // empty result to the user, so this stays a silent guard.
+    if (!state.loadedConversationIds.has(sourceId)) {
+      return null;
+    }
+
+    const source = state.conversations.find((conversation) => conversation.id === sourceId);
+
+    if (!source) {
+      return null;
+    }
+
+    const forked = buildForkedConversation(source, upToMessageId);
+
+    if (!forked) {
+      return null;
+    }
+
+    // The sidebar row carries no messages, summary, or cutoff id, exactly like
+    // the rows produced by every other conversation-creating path.
+    const forkedSummary = toConversationSummary(forked);
+
+    set((current) => ({
+      conversations: [forked, ...current.conversations],
+      selectedConversationId: forked.id,
+      loadedConversationIds: new Set([...current.loadedConversationIds, forked.id]),
+      today: [forkedSummary, ...current.today],
+    }));
+
+    if (isTursoConfigured()) {
+      // The fork carries summary keys, so this takes the summary-aware INSERT
+      // branch and writes the conversation row plus every copied message row
+      // in one batched call.
+      void saveConversation(forked);
+    }
+
+    return forked.id;
   },
 
   renameConversation: (id, title) => {
@@ -489,22 +638,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         conversations: nextConversations,
         selectedConversationId: nextSelectedId,
-        loadedConversationIds: (() => {
-          const next = new Set(state.loadedConversationIds);
-          next.delete(id);
-          return next;
-        })(),
-        messagesLoading: (() => {
-          const next = new Set(state.messagesLoading);
-          next.delete(id);
-          return next;
-        })(),
+        loadedConversationIds: withoutValue(state.loadedConversationIds, id),
+        messagesLoading: withoutValue(state.messagesLoading, id),
       };
     });
 
     // A deleted conversation must not keep an activity entry, so no orphaned
     // spinner can ever resurface for a recycled conversation id.
     get().setConversationActivity(id, null);
+    // A compaction that was still running for this conversation is orphaned too.
+    get().setConversationCompacting(id, false);
     // Tool counts belong to the conversation, so they go with it. Read from the
     // entries themselves, so this does not depend on loaded messages.
     get().clearConversationToolActivity(id);
@@ -744,43 +887,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       set((currentState) => {
         const existing = currentState.conversations.find((c) => c.id === conversationId);
+        const messagesLoading = withoutValue(currentState.messagesLoading, conversationId);
+
+        // An absent conversation was deleted while this load was in flight, or
+        // dropped by a history reload, so it is not re-created: an inserted row
+        // would be an orphan titled "Unknown" that no sidebar group owns, and
+        // it would keep the deleted conversation alive for a fork. The load only
+        // gives up its loading flag, its loaded marker, and a selection that
+        // names this conversation - a phantom selection would render an empty
+        // chat and throw the fetched messages away. Dropping the marker lets a
+        // later selection retry from real metadata instead of showing an empty
+        // chat.
+        if (!existing) {
+          return {
+            selectedConversationId:
+              currentState.selectedConversationId === conversationId
+                ? null
+                : currentState.selectedConversationId,
+            loadedConversationIds: withoutValue(currentState.loadedConversationIds, conversationId),
+            messagesLoading,
+          };
+        }
+
         const summaryFields = metadata ?? { summary: null, summarizedUpToId: null };
-        const nextConversations = existing
-          ? currentState.conversations.map((c) =>
-              c.id === conversationId ? { ...c, messages, ...summaryFields } : c,
-            )
-          : [
-              ...currentState.conversations,
-              {
-                id: conversationId,
-                title: "Unknown",
-                messages,
-                pinned: false,
-                tags: [],
-                ...summaryFields,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-              },
-            ];
 
         return {
-          conversations: nextConversations,
+          conversations: currentState.conversations.map((c) =>
+            c.id === conversationId ? { ...c, messages, ...summaryFields } : c,
+          ),
           loadedConversationIds: new Set([...currentState.loadedConversationIds, conversationId]),
-          messagesLoading: (() => {
-            const next = new Set(currentState.messagesLoading);
-            next.delete(conversationId);
-            return next;
-          })(),
+          messagesLoading,
         };
       });
     } catch {
       // Remove from loading set on error.
       set((currentState) => ({
-        messagesLoading: (() => {
-          const next = new Set(currentState.messagesLoading);
-          next.delete(conversationId);
-          return next;
-        })(),
+        messagesLoading: withoutValue(currentState.messagesLoading, conversationId),
       }));
     }
   },
@@ -801,7 +943,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const conversations: Conversation[] = summaries.map((s) => ({ ...s, messages: [] }));
 
       set((currentState) => {
-        // Deduplicate: skip conversations already in the array (e.g., added via search fallback).
+        // Deduplicate by id: a row already seeded by a selection keeps its place
+        // with its real metadata instead of being replaced by a second copy.
         const existingIds = new Set(currentState.conversations.map((c) => c.id));
         const newConversations = conversations.filter((c) => !existingIds.has(c.id));
 
@@ -821,11 +964,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Silently fail - month group stays collapsed.
     } finally {
       set((currentState) => ({
-        monthsLoading: (() => {
-          const next = new Set(currentState.monthsLoading);
-          next.delete(month);
-          return next;
-        })(),
+        monthsLoading: withoutValue(currentState.monthsLoading, month),
       }));
     }
   },
@@ -866,11 +1005,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Silently fail.
     } finally {
       set((currentState) => ({
-        monthsLoading: (() => {
-          const next = new Set(currentState.monthsLoading);
-          next.delete(month);
-          return next;
-        })(),
+        monthsLoading: withoutValue(currentState.monthsLoading, month),
       }));
     }
   },

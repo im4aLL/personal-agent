@@ -6,6 +6,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FileTextIcon,
+  GitForkIcon,
   ImageIcon,
   Loader2Icon,
   PencilIcon,
@@ -33,6 +34,12 @@ interface MessageBubbleProps {
   onRetry?: () => void;
   onRegenerate?: () => void;
   onEdit?: (content: string) => void;
+  /**
+   * Creates a fork of the conversation ending at this message.
+   * Omitted when forking is not allowed (busy conversation or error bubble), so
+   * the action is not rendered at all instead of showing a dead button.
+   */
+  onFork?: () => void;
 }
 
 export function MessageBubble({
@@ -41,6 +48,7 @@ export function MessageBubble({
   onRetry,
   onRegenerate,
   onEdit,
+  onFork,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const isStreaming = message.status === "streaming";
@@ -238,6 +246,9 @@ export function MessageBubble({
               className={cn(
                 "flex items-center gap-0.5 opacity-0 transition-opacity",
                 "group-hover/message:opacity-100",
+                // Keyboard focus reveals the row too, so the actions stay
+                // reachable without a pointer.
+                "focus-within:opacity-100",
               )}
             >
               {isUser && onEdit && (
@@ -317,6 +328,23 @@ export function MessageBubble({
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>Regenerate</TooltipContent>
+                </Tooltip>
+              )}
+
+              {onFork && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Fork conversation from here"
+                      onClick={onFork}
+                      disabled={isGenerating}
+                    >
+                      <GitForkIcon className="size-3" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Fork from here</TooltipContent>
                 </Tooltip>
               )}
             </div>

@@ -81,14 +81,27 @@ export type ChatTransientGet = () => ChatTransientSlice;
 /**
  * Transient slice of the chat store.
  *
- * It has two concerns, both memory-only: per-conversation turn activity keyed
+ * It has three concerns, all memory-only: per-conversation turn activity keyed
  * by conversation id (a conversation has an entry exactly while one of its
- * turns is in flight), and per-assistant-message tool activity keyed by message
- * id (an entry exists for the rest of the session once the turn called a tool).
+ * turns is in flight), per-assistant-message tool activity keyed by message id
+ * (an entry exists for the rest of the session once the turn called a tool), and
+ * the ids of conversations with a manual compaction in flight (an id is present
+ * exactly for the duration of that compaction, whether or not a turn exists).
  */
 export type ChatTransientSlice = {
   conversationActivity: Record<string, ConversationActivity>;
   messageToolActivity: Record<string, MessageToolActivity>;
+  /**
+   * Conversations whose manual compaction is currently running.
+   *
+   * Compaction is a real model call without a turn or a streaming message, so it
+   * needs its own signal: this is the manual compaction window, set only by
+   * `compactNow` and cleared when that compaction settles or fails, and when the
+   * conversation is deleted. It is read by both the composer (to disable
+   * sending) and the fork guard (to block copying a conversation whose summary
+   * is about to change).
+   */
+  compactingConversations: Set<string>;
   /**
    * Sets or clears the activity entry for one conversation.
    *
@@ -97,6 +110,17 @@ export type ChatTransientSlice = {
    *   key (and therefore no stale spinner) can survive a finished turn.
    */
   setConversationActivity: (conversationId: string, activity: ConversationActivity | null) => void;
+  /**
+   * Marks one conversation as compacting, or clears that mark.
+   *
+   * A write that would not change the set keeps state identity, so a repeated
+   * call does not notify subscribers.
+   *
+   * @param conversationId - Conversation whose compaction window changed.
+   * @param compacting - `true` when a manual compaction just started, `false`
+   *   when it settled or failed.
+   */
+  setConversationCompacting: (conversationId: string, compacting: boolean) => void;
   /**
    * Records a model-requested tool call for one assistant turn.
    *
