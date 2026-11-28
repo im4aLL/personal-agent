@@ -39,7 +39,7 @@ import type {
 } from "#lib/types/chat";
 import { buildForkedConversation } from "./chat-fork";
 import { applyMessageEdit, isSummaryInvalidatedBy, regenerateMessages } from "./chat-helpers";
-import { createChatTransientSlice } from "./chat-transient";
+import { createChatTransientSlice, withoutConversationQueues } from "./chat-transient";
 import type { ChatTransientSlice } from "./chat-transient.types";
 
 // Re-exported here so existing imports (#store/chat) keep working after the id
@@ -644,6 +644,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Tool counts belong to the conversation, so they go with it. Read from the
     // entries themselves, so this does not depend on loaded messages.
     get().clearConversationToolActivity(id);
+    // Queued-but-unsent messages go with the conversation too, so a late drain
+    // cannot recreate the queue of a conversation that no longer exists.
+    get().clearConversationQueue(id);
     // A pending subagent approval names this conversation, so it cannot outlive
     // it: the dialog closes and the awaiting tool call gets a cancelled result.
     cancelConversationApprovals(id);
@@ -984,9 +987,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const filteredConversations = currentState.conversations.filter(
           (c) => !(oldIds.has(c.id) && !c.pinned),
         );
+        // The rows that leave the list lose their waiting messages in the same
+        // update, the way `deleteConversation` clears them, so a queue (with its
+        // attachments) cannot outlive the conversation it was written for. The
+        // final id set includes the freshly fetched page, because a row this
+        // growth re-adds still exists and keeps its queue.
+        const keptIds = new Set([
+          ...filteredConversations.map((c) => c.id),
+          ...conversations.map((c) => c.id),
+        ]);
+        const droppedIds = currentState.conversations
+          .filter((c) => !keptIds.has(c.id))
+          .map((c) => c.id);
 
         return {
           conversations: [...filteredConversations, ...conversations],
+          conversationQueues: withoutConversationQueues(
+            currentState.conversationQueues,
+            droppedIds,
+          ),
           monthConversations: {
             ...currentState.monthConversations,
             [month]: summaries,

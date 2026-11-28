@@ -1,3 +1,29 @@
+import type { Attachment } from "#lib/types/chat";
+
+/**
+ * One user message waiting in a conversation's send queue.
+ *
+ * The content is stored exactly as the composer produced it, slash prefix
+ * intact, because slash parsing and skill/agent activation happen only when the
+ * item becomes a real turn. The queue is memory only: an item is never written
+ * to Turso or localStorage, it disappears on reload, and it reaches persistence
+ * only when it is sent through the normal `addMessage` path.
+ */
+export type QueuedMessage = {
+  /** Locally generated id used to remove and requeue the exact item. */
+  id: string;
+  /** Raw composer text, including a leading slash command if the user typed one. */
+  content: string;
+  /** Attachments captured at enqueue time, held by reference (no copy of `data`). */
+  attachments?: Attachment[];
+  /**
+   * One-shot subagent consent captured when the item was enqueued, so a later
+   * toggle change cannot retroactively approve an already queued message.
+   * Absent when the composer had the opt-in off.
+   */
+  allowSubagents?: boolean;
+};
+
 /**
  * Stage of an in-flight assistant turn, used only for user-visible feedback
  * (the sidebar activity label). It is a UI hint, never a source of truth for
@@ -81,12 +107,14 @@ export type ChatTransientGet = () => ChatTransientSlice;
 /**
  * Transient slice of the chat store.
  *
- * It has three concerns, all memory-only: per-conversation turn activity keyed
+ * It has four concerns, all memory-only: per-conversation turn activity keyed
  * by conversation id (a conversation has an entry exactly while one of its
  * turns is in flight), per-assistant-message tool activity keyed by message id
- * (an entry exists for the rest of the session once the turn called a tool), and
- * the ids of conversations with a manual compaction in flight (an id is present
- * exactly for the duration of that compaction, whether or not a turn exists).
+ * (an entry exists for the rest of the session once the turn called a tool), the
+ * ids of conversations with a manual compaction in flight (an id is present
+ * exactly for the duration of that compaction, whether or not a turn exists),
+ * and the per-conversation send queue (a key exists exactly while that
+ * conversation has waiting messages).
  */
 export type ChatTransientSlice = {
   conversationActivity: Record<string, ConversationActivity>;
@@ -102,6 +130,17 @@ export type ChatTransientSlice = {
    * is about to change).
    */
   compactingConversations: Set<string>;
+  /**
+   * Waiting user messages per conversation, oldest first.
+   *
+   * The queue is memory only: it is never written to Turso or localStorage, it
+   * disappears on reload, and it is dropped when its conversation is deleted.
+   * A key exists only while that conversation has at least one waiting item, so
+   * the map cannot accumulate empty arrays. Each conversation is capped at
+   * `MAX_QUEUED_MESSAGES` items; items are counted, not bytes, and attachments
+   * are held by reference rather than copied.
+   */
+  conversationQueues: Record<string, QueuedMessage[]>;
   /**
    * Sets or clears the activity entry for one conversation.
    *
@@ -188,4 +227,48 @@ export type ChatTransientSlice = {
    * @param conversationId - Removed conversation id.
    */
   clearConversationToolActivity: (conversationId: string) => void;
+  /**
+   * Appends one message to a conversation's queue.
+   *
+   * Memory only, like the rest of the queue. The item is appended at the tail,
+   * so a manual send always jumps ahead of it and a queued item is never
+   * silently reordered.
+   *
+   * @param conversationId - Conversation that will receive the message.
+   * @param message - Item to append.
+   * @returns `false` without changing state when the queue already holds
+   *   `MAX_QUEUED_MESSAGES` items, so the caller can tell the user it is full.
+   */
+  enqueueMessage: (conversationId: string, message: QueuedMessage) => boolean;
+  /**
+   * Removes one item from a conversation's queue by id.
+   *
+   * A missing conversation or id is a no-op that keeps state identity, and the
+   * conversation key is deleted when its last item is removed.
+   *
+   * @param conversationId - Conversation owning the item.
+   * @param messageId - Id of the item to remove.
+   */
+  removeQueuedMessage: (conversationId: string, messageId: string) => void;
+  /**
+   * Puts an item back at the head of a conversation's queue.
+   *
+   * Used when a drain was blocked before the turn could start. Idempotent: an
+   * item whose id is already present is skipped, so a retried requeue cannot
+   * duplicate it. Memory only.
+   *
+   * @param conversationId - Conversation that should retry the item.
+   * @param message - Item to restore at the head.
+   */
+  requeueQueuedMessage: (conversationId: string, message: QueuedMessage) => void;
+  /**
+   * Drops a conversation's entire queue.
+   *
+   * Called when the conversation is deleted; a later drain cannot recreate the
+   * queue because there is no message to send and no conversation to requeue
+   * into. Memory only, so nothing else has to be cleaned up.
+   *
+   * @param conversationId - Conversation whose queue should be discarded.
+   */
+  clearConversationQueue: (conversationId: string) => void;
 };

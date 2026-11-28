@@ -79,6 +79,20 @@ export function abortConversationTurn(conversationId: string): void {
 }
 
 /**
+ * Reports whether a conversation currently has a registered turn.
+ *
+ * It answers "is a turn in flight" without aborting anything and without
+ * writing activity, which is what the queue drain needs before it starts the
+ * next item: a second turn must never run concurrently with a live one.
+ *
+ * @param conversationId - Conversation to inspect.
+ * @returns `true` while that conversation has an active turn controller.
+ */
+export function hasActiveConversationTurn(conversationId: string): boolean {
+  return activeTurns.has(conversationId);
+}
+
+/**
  * Records the current stage of an in-flight turn for the sidebar indicator.
  *
  * The write is guarded on the stored value, so a stream that produces hundreds

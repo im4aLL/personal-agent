@@ -4,9 +4,95 @@ import type {
   ChatTransientSlice,
   ConversationActivity,
   MessageToolActivity,
+  QueuedMessage,
   ToolCallActivity,
   ToolCallStatus,
 } from "./chat-transient.types";
+
+/**
+ * Upper bound of one conversation's send queue.
+ *
+ * The cap bounds a single conversation, not the session, so every conversation
+ * can hold its own waiting messages. Items are counted, not bytes: the worst
+ * case is this many items whose attachments already obey the composer's 10 MB
+ * per-file limit, which is the same order as the same number of real messages
+ * kept in the store.
+ */
+export const MAX_QUEUED_MESSAGES = 20;
+
+/**
+ * Shared empty queue returned when a conversation has nothing waiting.
+ *
+ * It must be one stable reference: a fresh `[]` per selector call would make a
+ * Zustand v5 selector snapshot change on every read and loop the subscriber.
+ */
+const EMPTY_QUEUE: QueuedMessage[] = [];
+
+/**
+ * Creates the id of one queued message.
+ *
+ * The id only needs to be unique within the session: queued items are memory
+ * only, so two ids generated in different runs can never meet.
+ *
+ * @returns A locally unique queued-message id.
+ */
+export function createQueuedMessageId(): string {
+  return `queued-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Reads a conversation's queue with a stable empty fallback.
+ *
+ * Returning the shared {@link EMPTY_QUEUE} constant for a missing conversation
+ * or id keeps the selector snapshot reference stable across reads, which is what
+ * lets a component subscribe to its own queue without looping.
+ *
+ * @param state - State carrying the transient queue map.
+ * @param conversationId - Conversation whose queue is needed.
+ * @returns That conversation's queue, or the shared empty queue.
+ */
+export function selectConversationQueue(
+  state: Pick<ChatTransientSlice, "conversationQueues">,
+  conversationId: string | null | undefined,
+): QueuedMessage[] {
+  if (!conversationId) {
+    return EMPTY_QUEUE;
+  }
+
+  return state.conversationQueues[conversationId] ?? EMPTY_QUEUE;
+}
+
+/**
+ * Removes the queues of conversations that left the conversation list.
+ *
+ * It mirrors `clearConversationQueue` for several ids at once, so a caller that
+ * drops conversations can delete their queue keys in the same state update
+ * instead of leaving orphaned items (and their attachments) behind. The map
+ * itself keeps its identity when no queue key matched, so subscribers that only
+ * watch other conversations are not notified.
+ *
+ * @param queues - Current per-conversation queue map.
+ * @param conversationIds - Ids whose queues should be deleted.
+ * @returns The pruned map, or the same reference when nothing was removed.
+ */
+export function withoutConversationQueues(
+  queues: Record<string, QueuedMessage[]>,
+  conversationIds: Iterable<string>,
+): Record<string, QueuedMessage[]> {
+  const ids = [...conversationIds].filter((id) => id in queues);
+
+  if (ids.length === 0) {
+    return queues;
+  }
+
+  const nextQueues: Record<string, QueuedMessage[]> = { ...queues };
+
+  for (const id of ids) {
+    delete nextQueues[id];
+  }
+
+  return nextQueues;
+}
 
 /**
  * Logs, in development only, a tool settlement that arrived without a known
@@ -96,14 +182,17 @@ function clearMessageActivity(set: ChatTransientSet, messageId: string): void {
 
 /**
  * Creates the in-memory transient slice holding per-conversation turn activity,
- * manual compaction windows, and per-assistant-message tool activity.
+ * manual compaction windows, per-assistant-message tool activity, and the
+ * per-conversation send queue.
  *
- * The slice holds no persistence. It has three writers: conversation activity is
- * updated by the turn lifecycle in `hooks/chat-stream-lifecycle.ts`, the
- * compaction window by `compactNow` in `hooks/use-chat.ts`, and tool activity
- * from the stream loop in `hooks/use-chat.ts`. `store/chat.ts` additionally
- * clears all three as orphan guards when a message or conversation is removed or
- * replaced.
+ * The slice holds no persistence: the queue in particular is memory only and is
+ * never written to Turso or localStorage. It has four writers: conversation
+ * activity is updated by the turn lifecycle in `hooks/chat-stream-lifecycle.ts`,
+ * the compaction window by `compactNow` in `hooks/use-chat.ts`, tool activity
+ * from the stream loop in `hooks/use-chat.ts`, and the queue by the composer and
+ * the queue drain in `hooks/chat-turn-runner.ts`. `store/chat.ts` additionally
+ * clears the conversation-scoped entries as orphan guards when a message or
+ * conversation is removed or replaced.
  *
  * @param set - Store setter used to apply slice updates.
  * @param get - Store reader used for decisions that must stay outside the updater.
@@ -117,6 +206,7 @@ export function createChatTransientSlice(
     conversationActivity: {},
     messageToolActivity: {},
     compactingConversations: new Set(),
+    conversationQueues: {},
 
     setConversationActivity: (conversationId, activity) => {
       set((state) => {
@@ -263,6 +353,86 @@ export function createChatTransientSlice(
         }
 
         return { messageToolActivity: Object.fromEntries(keptEntries) };
+      });
+    },
+
+    enqueueMessage: (conversationId, message) => {
+      // The length is read before `set` so the cap decision stays outside the
+      // state updater, which must remain a pure computation.
+      const currentQueue = get().conversationQueues[conversationId] ?? EMPTY_QUEUE;
+
+      if (currentQueue.length >= MAX_QUEUED_MESSAGES) {
+        return false;
+      }
+
+      set((state) => ({
+        conversationQueues: {
+          ...state.conversationQueues,
+          // Only the touched conversation key is replaced, so every other
+          // queue keeps its identity and its subscribers are not notified.
+          [conversationId]: [...(state.conversationQueues[conversationId] ?? EMPTY_QUEUE), message],
+        },
+      }));
+
+      return true;
+    },
+
+    removeQueuedMessage: (conversationId, messageId) => {
+      set((state) => {
+        const currentQueue = state.conversationQueues[conversationId];
+
+        if (!currentQueue) {
+          return state;
+        }
+
+        const nextQueue = currentQueue.filter((item) => item.id !== messageId);
+
+        if (nextQueue.length === currentQueue.length) {
+          // Nothing matched: keep state identity instead of writing a new map.
+          return state;
+        }
+
+        const nextQueues: Record<string, QueuedMessage[]> = { ...state.conversationQueues };
+
+        if (nextQueue.length === 0) {
+          delete nextQueues[conversationId];
+        } else {
+          nextQueues[conversationId] = nextQueue;
+        }
+
+        return { conversationQueues: nextQueues };
+      });
+    },
+
+    requeueQueuedMessage: (conversationId, message) => {
+      set((state) => {
+        const currentQueue = state.conversationQueues[conversationId] ?? EMPTY_QUEUE;
+
+        if (currentQueue.some((item) => item.id === message.id)) {
+          // Idempotent: a blocked drain must not duplicate an item it already
+          // put back.
+          return state;
+        }
+
+        return {
+          conversationQueues: {
+            ...state.conversationQueues,
+            [conversationId]: [message, ...currentQueue],
+          },
+        };
+      });
+    },
+
+    clearConversationQueue: (conversationId) => {
+      set((state) => {
+        if (!(conversationId in state.conversationQueues)) {
+          return state;
+        }
+
+        const nextQueues: Record<string, QueuedMessage[]> = { ...state.conversationQueues };
+        delete nextQueues[conversationId];
+
+        return { conversationQueues: nextQueues };
       });
     },
   };

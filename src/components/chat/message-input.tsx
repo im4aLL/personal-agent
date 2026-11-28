@@ -42,6 +42,8 @@ import { Popover, PopoverAnchor, PopoverContent } from "#components/ui/popover";
 import { Textarea } from "#components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
 import { systemPromptFromState, useChat } from "#hooks/use-chat";
+import { MAX_MESSAGE_LENGTH, useComposerSubmit } from "#hooks/use-composer-submit";
+import type { SlashItem } from "#hooks/use-composer-submit.types";
 import { loadMemoryEnabled } from "#lib/config";
 import {
   buildOutgoingContext,
@@ -55,8 +57,9 @@ import type { Attachment, Message } from "#lib/types/chat";
 import { cn } from "#lib/utils";
 import { useAgentsStore } from "#store/agents";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
+import { selectConversationQueue } from "#store/chat-transient";
+import { QueuedMessages } from "./queued-messages";
 
-const MAX_MESSAGE_LENGTH = 50000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PDF_MIME_TYPE = "application/pdf";
@@ -333,10 +336,6 @@ function ThinkingSelector() {
   );
 }
 
-type SlashItem =
-  | { kind: "skill"; id: string; name: string; description?: string | null }
-  | { kind: "agent"; id: string; name: string; description?: string | null };
-
 function SlashCommandAutocomplete({
   open,
   onOpenChange,
@@ -582,8 +581,16 @@ export function MessageInput() {
     systemPrompt,
     isCompacting,
     compactNow,
+    enqueueMessage,
+    resumeQueue,
+    clearQueue,
   } = useChat();
   const conversation = useChatStore(selectSelectedConversation);
+  const conversationId = conversation?.id ?? null;
+  // Subscribed through the shared empty constant, so the selector snapshot stays
+  // stable when this conversation has nothing waiting.
+  const queuedMessages = useChatStore((state) => selectConversationQueue(state, conversationId));
+  const removeQueuedMessage = useChatStore((state) => state.removeQueuedMessage);
   const { fixedWidth } = useChatWidth();
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
@@ -615,8 +622,11 @@ export function MessageInput() {
     if (!activeProvider) return "Select a provider and model to start chatting";
     if (isModelDisabled) return "Selected model is disabled. Pick another model in Settings.";
     if (!canSend) return "No enabled models for this provider. Enable one in Settings.";
+    // The composer stays editable during a turn; this tells the user what Enter
+    // does before they press it.
+    if (isGenerating) return "Message... (queued while generating)";
     return "Message...";
-  }, [isOffline, activeProvider, isModelDisabled, canSend]);
+  }, [isOffline, activeProvider, isModelDisabled, canSend, isGenerating]);
 
   const activeInstructionName = useMemo(() => {
     if (!activeInstructionId) return null;
@@ -744,6 +754,26 @@ export function MessageInput() {
     textareaRef.current?.focus();
   }
 
+  const { submitComposer, handleKeyDown } = useComposerSubmit({
+    value,
+    attachments,
+    allowSubagents,
+    isGenerating,
+    isCompacting,
+    canSend,
+    slashOpen,
+    slashItems,
+    highlightedIndex,
+    setValue,
+    setAttachments,
+    setAllowSubagents,
+    setSlashOpen,
+    setHighlightedIndex,
+    onSelectSlashItem: handleSlashSelect,
+    sendMessage,
+    enqueueMessage,
+  });
+
   function handleValueChange(newValue: string) {
     setValue(newValue);
     // Show slash autocomplete when user types / at start
@@ -810,6 +840,8 @@ export function MessageInput() {
       const isInInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
 
       if (isGenerating) {
+        // Escape stops the running turn only; it is never a request to discard
+        // the queued messages waiting behind that turn.
         event.preventDefault();
         stop();
       } else if (isInTextarea && value.length > 0) {
@@ -824,68 +856,8 @@ export function MessageInput() {
     return () => window.removeEventListener("keydown", handleWindowKeyDown);
   }, [isGenerating, stop, value, slashOpen]);
 
-  function handleSend() {
-    const trimmed = value.trim();
-    const hasAttachments = attachments.length > 0;
-    if ((!trimmed && !hasAttachments) || isGenerating || isCompacting || !canSend) return;
-    if (trimmed.length > MAX_MESSAGE_LENGTH) {
-      toast.error("Message too long", {
-        description: `Messages are limited to ${MAX_MESSAGE_LENGTH.toLocaleString()} characters.`,
-      });
-      return;
-    }
-    const currentAttachments = [...attachments];
-    // Captured before resetting so this send keeps the consent the user gave,
-    // and the next turn starts from off again.
-    const allowSubagentsForThisSend = allowSubagents;
-    setValue("");
-    setAttachments([]);
-    setAllowSubagents(false);
-    void sendMessage(trimmed, currentAttachments.length > 0 ? currentAttachments : undefined, {
-      allowSubagents: allowSubagentsForThisSend,
-    });
-  }
-
   function handleStop() {
     stop();
-  }
-
-  function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    // When slash autocomplete is open, handle navigation keys here (before Enter-send)
-    if (slashOpen && slashItems.length > 0) {
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setHighlightedIndex((prev) => (prev + 1) % slashItems.length);
-        return;
-      }
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setHighlightedIndex((prev) => (prev - 1 + slashItems.length) % slashItems.length);
-        return;
-      }
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        const item = slashItems[highlightedIndex];
-        if (item) {
-          handleSlashSelect(item.name);
-        }
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setSlashOpen(false);
-        return;
-      }
-    }
-
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (isGenerating) {
-        handleStop();
-      } else {
-        handleSend();
-      }
-    }
   }
 
   function handleAttachClick() {
@@ -959,8 +931,27 @@ export function MessageInput() {
 
   const hasAttachments = attachments.length > 0;
 
+  // The Queue button mirrors the Submit gate: it is only rendered when the same
+  // submission would be accepted, so it can never be visible and inert
+  // mid-turn.
+  const canQueue =
+    isGenerating && canSend && !isCompacting && (value.trim().length > 0 || hasAttachments);
+
   return (
     <div className="border-t bg-background px-4 py-4">
+      <div className={cn(fixedWidth && "max-w-[896px] mx-auto")}>
+        <QueuedMessages
+          messages={queuedMessages}
+          isPaused={queuedMessages.length > 0 && !isGenerating}
+          onRemove={(messageId) => {
+            if (conversationId) {
+              removeQueuedMessage(conversationId, messageId);
+            }
+          }}
+          onResume={resumeQueue}
+          onClear={clearQueue}
+        />
+      </div>
       <div
         className={cn(
           "relative flex flex-col rounded-2xl border bg-background p-2 dark:bg-transparent",
@@ -1065,11 +1056,22 @@ export function MessageInput() {
             rows={1}
             ref={textareaRef}
             className="max-h-60 min-h-12 resize-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
-            disabled={isGenerating}
             maxLength={MAX_MESSAGE_LENGTH}
             aria-label="Message input"
           />
-          <div className="p-1.5">
+          <div className="flex items-center gap-1 p-1.5">
+            {/* Same gate as Submit: a Queue button that cannot submit is never rendered. */}
+            {canQueue && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Queue message"
+                onClick={submitComposer}
+              >
+                <ArrowUpIcon className="size-4" />
+              </Button>
+            )}
             {isGenerating ? (
               <Button
                 type="button"
@@ -1086,7 +1088,7 @@ export function MessageInput() {
                 size="icon-sm"
                 aria-label="Send message"
                 disabled={(!value.trim() && !hasAttachments) || !canSend || isCompacting}
-                onClick={handleSend}
+                onClick={submitComposer}
               >
                 <ArrowUpIcon className="size-4" />
               </Button>
@@ -1123,7 +1125,6 @@ export function MessageInput() {
                   className="h-9 shrink-0 gap-1 px-2 text-xs"
                   aria-pressed={allowSubagents}
                   aria-label="Allow subagents for this message"
-                  disabled={isGenerating}
                   onClick={() => setAllowSubagents((current) => !current)}
                 >
                   <BotIcon className="size-3.5" />

@@ -28,12 +28,16 @@ import {
   selectSelectedConversation,
   useChatStore,
 } from "#store/chat";
+import { createQueuedMessageId, MAX_QUEUED_MESSAGES } from "#store/chat-transient";
 import {
   abortConversationTurn,
   finishConversationTurn,
   startConversationTurn,
   updateConversationTurnPhase,
 } from "./chat-stream-lifecycle";
+import { drainConversationQueue } from "./chat-turn-runner";
+import type { TurnOutcome } from "./chat-turn-runner.types";
+import type { TurnContext } from "./use-chat.types";
 
 const MAX_STREAM_RETRIES = 2;
 const STREAM_RETRY_BASE_DELAY_MS = 1000;
@@ -116,6 +120,27 @@ function conversationTitleFor(conversationId: string): string {
   const conversation = state.conversations.find((item) => item.id === conversationId);
 
   return conversation?.title ?? "this conversation";
+}
+
+/**
+ * Resolves the provider, model, and thinking level a turn must use right now.
+ *
+ * It reads `useChatStore` at call time instead of a render closure, so a queued
+ * message that flushes later, or a model change made while an earlier turn is
+ * still streaming, is honored by the turn that actually starts. The system
+ * prompt is resolved separately at send time by `buildCurrentSystemPrompt`.
+ *
+ * @returns The live turn context, or `null` when the selected provider is gone.
+ */
+function resolveTurnContext(): TurnContext | null {
+  const state = useChatStore.getState();
+  const provider = state.providers.find((item) => item.id === state.selectedModel.providerId);
+
+  if (!provider) {
+    return null;
+  }
+
+  return { provider, selectedModel: state.selectedModel, thinkingLevel: state.thinkingLevel };
 }
 
 function truncate(text: string, maxLength: number): string {
@@ -279,6 +304,56 @@ function buildCoreMessages(messages: Message[]) {
     });
 }
 
+/**
+ * Resolves a leading slash command and activates the skill or agent it names.
+ *
+ * It consumes `/name` from the text and returns what is left, so the caller
+ * sends the message without its command. Activation happens here because the
+ * system prompt is rebuilt from live store state right after this call; the
+ * returned ids are what the caller deactivates again when the turn ends. A
+ * command that matches nothing is left in the text untouched, so it is sent as
+ * ordinary message content.
+ *
+ * @param content - Trimmed message text, possibly starting with a slash command.
+ * @returns The remaining text plus the activated skill or agent id, both `null`
+ *   when no known command was found.
+ */
+function applySlashCommand(content: string): {
+  content: string;
+  skillId: string | null;
+  agentId: string | null;
+} {
+  const agentsState = useAgentsStore.getState();
+  const slashMatch = content.match(/^\/(\S+)(?:\s+(.*))?$/s);
+
+  if (!slashMatch) {
+    return { content, skillId: null, agentId: null };
+  }
+
+  const commandName = slashMatch[1] ?? "";
+  const rest = slashMatch[2] ?? "";
+
+  const matchedSkill = agentsState.skills.find(
+    (skill) => skill.name.toLowerCase() === commandName.toLowerCase(),
+  );
+
+  if (matchedSkill) {
+    agentsState.activateSkill(matchedSkill.id);
+    return { content: rest.trim(), skillId: matchedSkill.id, agentId: null };
+  }
+
+  const matchedAgent = agentsState.customAgents.find(
+    (agent) => agent.name.toLowerCase() === commandName.toLowerCase(),
+  );
+
+  if (matchedAgent) {
+    agentsState.activateAgent(matchedAgent.id);
+    return { content: rest.trim(), skillId: null, agentId: matchedAgent.id };
+  }
+
+  return { content, skillId: null, agentId: null };
+}
+
 export function useChat() {
   const conversation = useChatStore(selectSelectedConversation);
   const conversationId = conversation?.id ?? null;
@@ -297,7 +372,6 @@ export function useChat() {
   const providers = useChatStore((state) => state.providers);
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
-  const thinkingLevel = useChatStore((state) => state.thinkingLevel);
   const addMessage = useChatStore((state) => state.addMessage);
   const appendMessageContent = useChatStore((state) => state.appendMessageContent);
   const appendMessageReasoning = useChatStore((state) => state.appendMessageReasoning);
@@ -445,16 +519,20 @@ export function useChat() {
     }
   }, [conversationId]);
 
-  // Shared by auto-compact (streamAssistantResponse) and the manual compact
+  // Shared by auto-compact (streamAssistantTurn) and the manual compact
   // button (compactNow): generates a fresh summary over everything but the
-  // raw tail, then persists it. Callers decide whether/when to invoke it.
+  // raw tail, then persists it. Callers decide whether/when to invoke it. The
+  // provider and model are resolved at call time, so a compaction that runs
+  // after a queue flush or a model change uses the live selection.
   const runCompaction = useCallback(
     async (
       conversationId: string,
       contextMessages: Message[],
       signal: AbortSignal,
     ): Promise<{ summaryText: string; cutoffId: string } | null> => {
-      if (!activeProvider) {
+      const context = resolveTurnContext();
+
+      if (!context) {
         return null;
       }
 
@@ -471,8 +549,8 @@ export function useChat() {
 
       const summaryText = await generateConversationSummary(
         toSummarize,
-        activeProvider,
-        selectedModel.modelId,
+        context.provider,
+        context.selectedModel.modelId,
         signal,
         conversationId,
       );
@@ -489,7 +567,7 @@ export function useChat() {
 
       return { summaryText, cutoffId };
     },
-    [activeProvider, selectedModel, setConversationSummary, persistConversation],
+    [setConversationSummary, persistConversation],
   );
 
   const compactNow = useCallback(async () => {
@@ -545,36 +623,39 @@ export function useChat() {
 
   /**
    * Runs the assistant turn itself: compaction, streaming, retries, title
-   * generation, and error reporting.
+   * generation, error reporting, and the reported turn outcome.
    *
    * Kept separate from `streamAssistantResponse` below so that function stays a
    * small lifecycle wrapper (register the turn, run it, always clear it)
-   * instead of growing the registry logic inline.
+   * instead of growing the registry logic inline. Every value that a turn must
+   * use is passed in through `context`, which the caller resolves at call time,
+   * so this function reads no provider or model from a render closure.
    *
    * @param conversationId - Conversation the turn belongs to.
    * @param turnController - Per-turn abort controller; its signal drives the compaction and provider requests.
+   * @param context - Provider, model, and thinking level resolved when the turn starts.
    * @param contextMessages - Messages to send for this turn.
    * @param systemPrompt - System prompt to send, when one is active.
    * @param allowSubagents - Whether the composer's one-shot `Allow subagents` toggle was on for this turn.
+   * @returns How the turn ended, so the caller can decide whether to drain the queue.
    */
   const streamAssistantTurn = useCallback(
     async (
       conversationId: string,
       turnController: AbortController,
+      context: TurnContext,
       contextMessages: Message[],
       systemPrompt?: string,
       allowSubagents = false,
-    ) => {
-      if (!activeProvider) {
-        return;
-      }
-
+    ): Promise<TurnOutcome> => {
       const compactionSignal = turnController.signal;
       setLastRecallTokens(0);
 
+      // The metadata line records the model this turn actually used, not the
+      // model selected when some earlier render happened.
       const modelInfo: MessageModelInfo = getSelectedModelInfo({
-        providers,
-        selectedModel,
+        providers: useChatStore.getState().providers,
+        selectedModel: context.selectedModel,
       });
 
       const assistantMessage: Message = {
@@ -584,7 +665,7 @@ export function useChat() {
         status: "streaming",
         createdAt: new Date(),
         model: modelInfo,
-        thinkingLevel,
+        thinkingLevel: context.thinkingLevel,
       };
 
       const storedConversation = useChatStore
@@ -603,9 +684,9 @@ export function useChat() {
       if (!hasValidSummary && rawTailSize > 0) {
         const tokens = estimateTokens(contextMessages) + estimateTextTokens(systemPrompt ?? "");
         const contextWindow = resolveContextWindow(
-          activeProvider.baseUrl,
-          selectedModel.modelId,
-          activeProvider.models,
+          context.provider.baseUrl,
+          context.selectedModel.modelId,
+          context.provider.models,
         );
 
         if (shouldCompact(tokens, contextWindow)) {
@@ -622,7 +703,9 @@ export function useChat() {
             }
           } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") {
-              return;
+              // The user stopped the turn during auto-compaction, so nothing
+              // was added to the conversation and the queue must not advance.
+              return "stopped";
             }
 
             compactionFailed = true;
@@ -640,16 +723,18 @@ export function useChat() {
       if (compactionFailed && outgoing.summaryText === null) {
         const tokens = estimateTokens(contextMessages) + estimateTextTokens(systemPrompt ?? "");
         const contextWindow = resolveContextWindow(
-          activeProvider.baseUrl,
-          selectedModel.modelId,
-          activeProvider.models,
+          context.provider.baseUrl,
+          context.selectedModel.modelId,
+          context.provider.models,
         );
 
         if (shouldCompact(tokens, contextWindow)) {
           toast.error("Conversation too long to send", {
             description: "Compaction failed. Try a shorter message or start a new chat.",
           });
-          return;
+          // The user message was already added, so this is an error outcome: the
+          // queue pauses instead of skipping to the next item.
+          return "error";
         }
 
         toast.error("Failed to compact context", {
@@ -666,9 +751,9 @@ export function useChat() {
         : systemPrompt;
 
       logProviderCall({
-        providerName: activeProvider.label,
-        baseUrl: activeProvider.baseUrl,
-        modelId: selectedModel.modelId,
+        providerName: context.provider.label,
+        baseUrl: context.provider.baseUrl,
+        modelId: context.selectedModel.modelId,
         messageCount: outgoing.messages.length,
       });
 
@@ -678,7 +763,12 @@ export function useChat() {
       // not include that header, so always route Go through the Rust proxy.
       // `createChatModel` applies the choice to the request itself; this flag
       // only shapes the error toast below.
-      const useProxy = shouldUseProxy(activeProvider);
+      const useProxy = shouldUseProxy(context.provider);
+
+      // The outcome is reported, never inferred: it starts at the pessimistic
+      // value and is set at every exit, so a path that forgets to set it cannot
+      // make the queue advance by accident.
+      let outcome: TurnOutcome = "error";
 
       // Reads what the interrupted attempt streamed so it can be restored if
       // every retry also fails, instead of leaving an empty bubble.
@@ -725,19 +815,19 @@ export function useChat() {
 
         try {
           const model = createChatModel({
-            providerName: activeProvider.name,
-            baseUrl: activeProvider.baseUrl,
-            apiKey: activeProvider.apiKey,
-            connectionMode: activeProvider.connectionMode,
+            providerName: context.provider.name,
+            baseUrl: context.provider.baseUrl,
+            apiKey: context.provider.apiKey,
+            connectionMode: context.provider.connectionMode,
             conversationId,
-            modelId: selectedModel.modelId,
+            modelId: context.selectedModel.modelId,
           });
 
           const messages = buildCoreMessages(outgoing.messages);
 
           const conversationTitle = conversationTitleFor(conversationId);
 
-          const tools = isGeminiProvider(activeProvider.baseUrl)
+          const tools = isGeminiProvider(context.provider.baseUrl)
             ? {}
             : buildEnabledTools({
                 conversationId,
@@ -754,7 +844,7 @@ export function useChat() {
             ...(combinedSystemPrompt ? { system: combinedSystemPrompt } : {}),
             ...(hasTools ? { tools, stopWhen: stepCountIs(8) } : {}),
             abortSignal: turnController.signal,
-            reasoning: resolveReasoningEffort(thinkingLevel),
+            reasoning: resolveReasoningEffort(context.thinkingLevel),
           });
 
           let receivedAbort = false;
@@ -825,6 +915,7 @@ export function useChat() {
             setMessageStatus(conversationId, assistantMessage.id, "sent");
             persistConversation(conversationId);
             lastError = null;
+            outcome = "stopped";
             break;
           }
 
@@ -862,7 +953,9 @@ export function useChat() {
             currentConversation.messages[1]?.id === assistantMessage.id
           ) {
             const firstUserMessage = currentConversation.messages[0].content;
-            const titleProvider = providers.find((p) => p.id === modelInfo.providerId);
+            const titleProvider = useChatStore
+              .getState()
+              .providers.find((p) => p.id === modelInfo.providerId);
 
             if (titleProvider) {
               try {
@@ -882,6 +975,7 @@ export function useChat() {
           }
 
           lastError = null;
+          outcome = "success";
           break;
         } catch (error) {
           lastError = error;
@@ -889,6 +983,7 @@ export function useChat() {
           if (error instanceof DOMException && error.name === "AbortError") {
             setMessageStatus(conversationId, assistantMessage.id, "sent");
             lastError = null;
+            outcome = "stopped";
             break;
           }
 
@@ -916,6 +1011,7 @@ export function useChat() {
             // the partial output and send a request that is already cancelled.
             setMessageStatus(conversationId, assistantMessage.id, "sent");
             lastError = null;
+            outcome = "stopped";
             break;
           }
         }
@@ -959,12 +1055,10 @@ export function useChat() {
               : message,
         });
       }
+
+      return outcome;
     },
     [
-      activeProvider,
-      providers,
-      selectedModel,
-      thinkingLevel,
       addMessage,
       appendMessageContent,
       appendMessageReasoning,
@@ -979,15 +1073,18 @@ export function useChat() {
   );
 
   /**
-   * Owns the lifecycle of one assistant turn: registers it so the sidebar can
-   * show activity and the stop button can reach it after a conversation switch,
-   * then clears it in `finally` so success, abort, error, compaction bail-out,
-   * and unexpected throws all end the same way.
+   * Owns the lifecycle of one assistant turn: resolves the live provider, model,
+   * and thinking level, registers the turn so the sidebar can show activity and
+   * the stop button can reach it after a conversation switch, then clears it in
+   * `finally` so success, abort, error, compaction bail-out, and unexpected
+   * throws all end the same way.
    *
    * @param conversationId - Conversation the turn belongs to.
    * @param contextMessages - Messages to send for this turn.
    * @param systemPrompt - System prompt to send, when one is active.
    * @param options - Turn options; `allowSubagents` is the captured one-shot toggle value.
+   * @returns How the turn ended; `"blocked"` when no provider is selected, in
+   *   which case no turn was registered and nothing was added to the conversation.
    */
   const streamAssistantResponse = useCallback(
     async (
@@ -995,17 +1092,21 @@ export function useChat() {
       contextMessages: Message[],
       systemPrompt?: string,
       options?: { allowSubagents?: boolean },
-    ) => {
-      if (!activeProvider) {
-        return;
+    ): Promise<TurnOutcome> => {
+      const context = resolveTurnContext();
+
+      if (!context) {
+        return "blocked";
       }
 
       const turnController = startConversationTurn(conversationId);
+      let outcome: TurnOutcome = "error";
 
       try {
-        await streamAssistantTurn(
+        outcome = await streamAssistantTurn(
           conversationId,
           turnController,
+          context,
           contextMessages,
           systemPrompt,
           options?.allowSubagents === true,
@@ -1013,67 +1114,63 @@ export function useChat() {
       } finally {
         finishConversationTurn(conversationId, turnController);
       }
+
+      return outcome;
     },
-    [activeProvider, streamAssistantTurn],
+    [streamAssistantTurn],
   );
 
   /**
-   * Sends one user message and runs the assistant turn for it.
+   * Sends one user message to a concrete conversation and runs its assistant
+   * turn. This is the only send path: it never reads the selected conversation,
+   * so the queue drain can send into a conversation the user has switched away
+   * from, and every other turn starter reaches it with an explicit id.
    *
-   * @param content - User message text.
+   * The provider, model, thinking level, and system prompt are all resolved when
+   * this call runs, which is what makes a queued item use the selection that is
+   * live at flush time rather than the one captured when it was written. Slash
+   * parsing and skill/agent activation run through `applySlashCommand`, exactly
+   * once per turn, and only after the conversation itself has passed its guards.
+   *
+   * @param conversationId - Conversation that receives the message.
+   * @param content - Raw message text, possibly starting with a slash command.
    * @param attachments - Pending attachments, when any.
-   * @param options - Per-turn options; `allowSubagents` comes from the composer's one-shot toggle.
+   * @param options - Per-turn options; `allowSubagents` is the captured one-shot consent.
+   * @returns How the turn ended, without throwing.
    */
-  const sendMessage = useCallback(
-    async (content: string, attachments?: Attachment[], options?: { allowSubagents?: boolean }) => {
-      if (!activeProvider || isCompacting) {
-        return;
+  const sendMessageToConversation = useCallback(
+    async (
+      conversationId: string,
+      content: string,
+      attachments?: Attachment[],
+      options?: { allowSubagents?: boolean },
+    ): Promise<TurnOutcome> => {
+      const state = useChatStore.getState();
+
+      if (!resolveTurnContext() || state.compactingConversations.has(conversationId)) {
+        return "blocked";
       }
 
-      let trimmed = content.trim();
       const hasAttachments = attachments && attachments.length > 0;
-      if (!trimmed && !hasAttachments) {
-        return;
+      const typed = content.trim();
+      if (!typed && !hasAttachments) {
+        return "blocked";
       }
 
-      // Parse slash commands: /skillname or /agentname at the start of the message
-      const agentsState = useAgentsStore.getState();
-      let slashActivatedSkillId: string | null = null;
-      let slashActivatedAgentId: string | null = null;
+      // Resolved by id and guarded on loaded messages before anything can change
+      // agents state, so a drain can never send into a conversation that no
+      // longer exists, was deleted while the item was waiting, or whose history
+      // has not been loaded yet, and a blocked send cannot activate (and then
+      // deactivate) a skill or agent the user had activated manually.
+      const currentConversation = state.conversations.find((item) => item.id === conversationId);
 
-      const slashMatch = trimmed.match(/^\/(\S+)(?:\s+(.*))?$/s);
-      if (slashMatch) {
-        const commandName = slashMatch[1] ?? "";
-        const rest = slashMatch[2] ?? "";
-
-        // Check skills
-        const matchedSkill = agentsState.skills.find(
-          (s) => s.name.toLowerCase() === commandName.toLowerCase(),
-        );
-        if (matchedSkill) {
-          slashActivatedSkillId = matchedSkill.id;
-          agentsState.activateSkill(matchedSkill.id);
-          trimmed = rest.trim();
-        }
-
-        // Check agents
-        if (!slashActivatedSkillId) {
-          const matchedAgent = agentsState.customAgents.find(
-            (a) => a.name.toLowerCase() === commandName.toLowerCase(),
-          );
-          if (matchedAgent) {
-            slashActivatedAgentId = matchedAgent.id;
-            agentsState.activateAgent(matchedAgent.id);
-            trimmed = rest.trim();
-          }
-        }
+      if (!currentConversation || !state.loadedConversationIds.has(conversationId)) {
+        return "blocked";
       }
 
-      // If the slash command consumed the entire message, don't send empty
-      if (!trimmed && !hasAttachments && (slashActivatedSkillId || slashActivatedAgentId)) {
-        // User just typed /skillname with no message - still send an empty message
-        // so the skill/agent system prompt is injected
-      }
+      // Resolved and activated once per turn, before the prompt is rebuilt below.
+      const slash = applySlashCommand(typed);
+      const trimmed = slash.content;
 
       // Build system prompt from the freshly activated state (not from the useMemo
       // closure, which is stale at this point because activateSkill/activateAgent
@@ -1082,38 +1179,180 @@ export function useChat() {
       // Preferences change applies to the next request without a reload.
       const activePrompt = buildCurrentSystemPrompt();
 
-      const currentConversation = selectSelectedConversation(useChatStore.getState());
-      if (!currentConversation) {
-        return;
-      }
+      try {
+        const userMessage: Message = {
+          id: createMessageId(),
+          role: "user",
+          // A bare `/skill` or `/agent` consumes the whole message and the turn
+          // still runs, so the activated system prompt is injected; `Hello`
+          // keeps the content non-empty like every other send path.
+          content: trimmed || "Hello",
+          attachments: hasAttachments ? attachments : undefined,
+          createdAt: new Date(),
+        };
 
-      const userMessage: Message = {
-        id: createMessageId(),
-        role: "user",
-        content: trimmed || "Hello",
-        attachments: hasAttachments ? attachments : undefined,
-        createdAt: new Date(),
-      };
+        addMessage(conversationId, userMessage);
 
-      addMessage(currentConversation.id, userMessage);
+        return await streamAssistantResponse(
+          conversationId,
+          [...currentConversation.messages, userMessage],
+          activePrompt,
+          { allowSubagents: options?.allowSubagents === true },
+        );
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          // eslint-disable-next-line no-console
+          console.error("[personal-agent] send failed", error);
+        }
 
-      await streamAssistantResponse(
-        currentConversation.id,
-        [...currentConversation.messages, userMessage],
-        activePrompt,
-        { allowSubagents: options?.allowSubagents === true },
-      );
-
-      // One-shot: deactivate skill/agent after response completes
-      if (slashActivatedSkillId) {
-        useAgentsStore.getState().deactivateSkill();
-      }
-      if (slashActivatedAgentId) {
-        useAgentsStore.getState().deactivateAgent();
+        return "error";
+      } finally {
+        // One-shot: the deactivation runs after the turn regardless of outcome,
+        // so a throw or a stop cannot leave a slash-activated skill or agent on.
+        if (slash.skillId) {
+          useAgentsStore.getState().deactivateSkill();
+        }
+        if (slash.agentId) {
+          useAgentsStore.getState().deactivateAgent();
+        }
       }
     },
-    [activeProvider, isCompacting, addMessage, streamAssistantResponse],
+    [addMessage, streamAssistantResponse],
   );
+
+  /**
+   * Sends the composer's message to the selected conversation and, on success,
+   * flushes that conversation's queue.
+   *
+   * The drain runs inside this async body instead of an effect, so it survives
+   * the composer unmounting on a conversation switch: the turn that started the
+   * flush keeps flushing its own conversation while the user looks elsewhere.
+   *
+   * @param content - User message text.
+   * @param attachments - Pending attachments, when any.
+   * @param options - Per-turn options; `allowSubagents` comes from the composer's one-shot toggle.
+   * @returns How the immediate turn ended. Callers that only send (such as
+   *   `retry`) may ignore it; the composer needs it to keep its text when
+   *   nothing was sent.
+   */
+  const sendMessage = useCallback(
+    async (
+      content: string,
+      attachments?: Attachment[],
+      options?: { allowSubagents?: boolean },
+    ): Promise<TurnOutcome> => {
+      // The selection is read once, at call time. Everything after this point is
+      // addressed by conversation id, so a later switch cannot redirect the send.
+      const conversationId = useChatStore.getState().selectedConversationId;
+
+      if (!conversationId) {
+        return "blocked";
+      }
+
+      const outcome = await sendMessageToConversation(
+        conversationId,
+        content,
+        attachments,
+        options,
+      );
+
+      if (outcome === "success") {
+        await drainConversationQueue(conversationId, sendMessageToConversation);
+      }
+
+      return outcome;
+    },
+    [sendMessageToConversation],
+  );
+
+  /**
+   * Resumes the selected conversation's paused queue.
+   *
+   * Called by the queue's Resume control after a stop or a failed turn. It
+   * starts the drain and reports a blocked start: that is the one case where
+   * nothing is running yet nothing can be sent, so the user needs to know
+   * instead of watching the queue appear to do nothing. Automatic drains never
+   * toast.
+   */
+  const resumeQueue = useCallback(async () => {
+    const conversationId = useChatStore.getState().selectedConversationId;
+
+    if (!conversationId) {
+      return;
+    }
+
+    const stoppedByBlockedSend = await drainConversationQueue(
+      conversationId,
+      sendMessageToConversation,
+    );
+
+    if (stoppedByBlockedSend) {
+      toast.error("Cannot resume right now", {
+        description: "The queue will continue when the conversation is ready.",
+      });
+    }
+  }, [sendMessageToConversation]);
+
+  /**
+   * Adds the composer's message to the selected conversation's queue.
+   *
+   * The raw text, attachments, and one-shot subagent consent are captured here,
+   * so a later toggle change cannot retroactively change an already queued item.
+   * Nothing is persisted until the item becomes a real message.
+   *
+   * @param content - Raw composer text, slash prefix included.
+   * @param attachments - Pending attachments, held by reference.
+   * @param options - Per-turn options; `allowSubagents` is captured on the item.
+   * @returns Whether the item is now waiting in the queue. `false` means it was
+   *   rejected (no selected conversation, or the queue already holds
+   *   `MAX_QUEUED_MESSAGES` items), which is what lets the composer keep the
+   *   text and attachments the user wrote instead of clearing them.
+   */
+  const enqueueMessage = useCallback(
+    (
+      content: string,
+      attachments?: Attachment[],
+      options?: { allowSubagents?: boolean },
+    ): boolean => {
+      const conversationId = useChatStore.getState().selectedConversationId;
+
+      if (!conversationId) {
+        return false;
+      }
+
+      const isAccepted = useChatStore.getState().enqueueMessage(conversationId, {
+        id: createQueuedMessageId(),
+        content,
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
+        allowSubagents: options?.allowSubagents === true,
+      });
+
+      if (!isAccepted) {
+        toast.error("Queue is full", {
+          description: `Up to ${MAX_QUEUED_MESSAGES} messages can wait. Remove one or wait for the current reply.`,
+        });
+      }
+
+      return isAccepted;
+    },
+    [],
+  );
+
+  /**
+   * Drops every waiting message of the selected conversation.
+   *
+   * It only clears the queue: the running turn, the loaded messages, and the
+   * composer's own text are untouched.
+   */
+  const clearQueue = useCallback(() => {
+    const conversationId = useChatStore.getState().selectedConversationId;
+
+    if (!conversationId) {
+      return;
+    }
+
+    useChatStore.getState().clearConversationQueue(conversationId);
+  }, []);
 
   const regenerate = useCallback(async () => {
     if (!conversation || !activeProvider || isCompacting) {
@@ -1135,12 +1374,25 @@ export function useChat() {
       return;
     }
 
-    await streamAssistantResponse(
+    const outcome = await streamAssistantResponse(
       currentConversation.id,
       currentConversation.messages,
       buildCurrentSystemPrompt(),
     );
-  }, [conversation, activeProvider, isCompacting, regenerateMessage, streamAssistantResponse]);
+
+    // A queued message follows a successful regenerate turn, like any other
+    // turn starter. Nothing drains on stop, error, or a blocked send.
+    if (outcome === "success") {
+      void drainConversationQueue(currentConversation.id, sendMessageToConversation);
+    }
+  }, [
+    conversation,
+    activeProvider,
+    isCompacting,
+    regenerateMessage,
+    sendMessageToConversation,
+    streamAssistantResponse,
+  ]);
 
   const editMessage = useCallback(
     async (messageId: string, content: string) => {
@@ -1163,13 +1415,25 @@ export function useChat() {
         return;
       }
 
-      await streamAssistantResponse(
+      const outcome = await streamAssistantResponse(
         currentConversation.id,
         currentConversation.messages,
         buildCurrentSystemPrompt(),
       );
+
+      // Same rule as regenerate: only a successful turn lets the queue continue.
+      if (outcome === "success") {
+        void drainConversationQueue(currentConversation.id, sendMessageToConversation);
+      }
     },
-    [conversation, activeProvider, isCompacting, editMessageInStore, streamAssistantResponse],
+    [
+      conversation,
+      activeProvider,
+      isCompacting,
+      editMessageInStore,
+      sendMessageToConversation,
+      streamAssistantResponse,
+    ],
   );
 
   const retry = useCallback(() => {
@@ -1227,5 +1491,8 @@ export function useChat() {
     regenerate,
     editMessage,
     compactNow,
+    resumeQueue,
+    enqueueMessage,
+    clearQueue,
   };
 }
