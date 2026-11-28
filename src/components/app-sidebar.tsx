@@ -26,9 +26,12 @@ import {
   DialogTitle,
 } from "#components/ui/dialog";
 import { Input } from "#components/ui/input";
+import { abortConversationTurn } from "#hooks/chat-stream-lifecycle";
 import { searchConversations } from "#lib/turso-repository";
 import type { Conversation, ConversationSummary } from "#lib/types/chat";
+import { cn } from "#lib/utils";
 import { useChatStore } from "#store/chat";
+import type { ConversationActivity } from "#store/chat-transient.types";
 import { version } from "../../package.json";
 import { PersonalAgentLogo } from "./personal-agent-logo";
 import {
@@ -76,6 +79,59 @@ function DeleteConversationDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Describes what an in-flight turn is doing, for the spinner's accessible label.
+ *
+ * @param activity - Current activity of the conversation, or undefined when idle.
+ * @returns Human readable stage used as the icon's `aria-label`.
+ */
+function conversationActivityLabel(activity: ConversationActivity | undefined): string {
+  if (activity?.phase === "tool") {
+    return activity.toolName ? `Using ${activity.toolName}` : "Using a tool";
+  }
+
+  if (activity?.phase === "thinking") {
+    return "Thinking";
+  }
+
+  return "Generating response";
+}
+
+/**
+ * Row icon for a conversation: the usual glyph, or a spinner while a turn is in
+ * flight for that conversation.
+ *
+ * Subscribes to that conversation's activity entry only, so a streaming turn
+ * does not re-render rows for other conversations.
+ *
+ * @param props.conversationId - Conversation whose turn activity decides the glyph.
+ * @param props.icon - Fallback icon rendered while the conversation is idle.
+ * @param props.className - Classes applied to either glyph; the spinner adds its own animation.
+ */
+function ConversationActivityIcon({
+  conversationId,
+  icon: FallbackIcon,
+  className = "size-4",
+}: {
+  conversationId: string;
+  icon: React.ComponentType<{ className?: string }>;
+  className?: string;
+}) {
+  const activity = useChatStore((state) => state.conversationActivity[conversationId]);
+
+  if (!activity) {
+    return <FallbackIcon className={className} />;
+  }
+
+  return (
+    <Loader2Icon
+      className={cn(className, "animate-spin")}
+      role="img"
+      aria-label={conversationActivityLabel(activity)}
+    />
   );
 }
 
@@ -276,7 +332,11 @@ export function AppSidebar() {
       <SidebarMenuItem key={conversation.id}>
         {isEditing ? (
           <div className="flex flex-1 items-center gap-2 px-2 py-1.5">
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
+            <ConversationActivityIcon
+              conversationId={conversation.id}
+              icon={Icon}
+              className="size-4 shrink-0 text-muted-foreground"
+            />
             <Input
               ref={editInputRef}
               value={editDraft}
@@ -303,7 +363,7 @@ export function AppSidebar() {
               }}
               className="pr-14"
             >
-              <Icon className="size-4" />
+              <ConversationActivityIcon conversationId={conversation.id} icon={Icon} />
               <span>{conversation.title}</span>
             </SidebarMenuButton>
             <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/menu-item:opacity-100 focus-within:opacity-100 group-data-[collapsible=icon]:hidden">
@@ -338,6 +398,9 @@ export function AppSidebar() {
 
   function handleDeleteConfirm() {
     if (deleteTarget) {
+      // Stop the stream before the row disappears, so it does not keep running
+      // for a conversation that no longer exists.
+      abortConversationTurn(deleteTarget.id);
       deleteConversation(deleteTarget.id);
     }
     setDeleteTarget(null);

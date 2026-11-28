@@ -30,6 +30,8 @@ import {
 } from "#lib/turso-repository";
 import type { Conversation, ConversationSummary, Message, MessageModelInfo } from "#lib/types/chat";
 import { applyMessageEdit, isSummaryInvalidatedBy, regenerateMessages } from "./chat-helpers";
+import { createChatTransientSlice } from "./chat-transient";
+import type { ChatTransientSlice } from "./chat-transient.types";
 
 export type { ConnectionMode, ProviderInput };
 
@@ -133,7 +135,7 @@ export type ChatState = {
   setAllModelsEnabled: (enabled: boolean) => void;
   isModelEnabled: (providerId: string, modelId: string) => boolean;
   getEnabledModels: (providerId: string) => ModelInfo[];
-};
+} & ChatTransientSlice;
 
 export const PROVIDER_PRESETS: ProviderInput[] = [
   {
@@ -372,6 +374,8 @@ const initialProviders = loadProviderState();
 const initialDisabledModels = loadDisabledModels();
 
 export const useChatStore = create<ChatState>((set, get) => ({
+  ...createChatTransientSlice(set),
+
   conversations: loadConversations(),
   selectedConversationId: null,
   selectedModel: loadModelSelection(initialProviders, initialDisabledModels),
@@ -497,6 +501,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })(),
       };
     });
+
+    // A deleted conversation must not keep an activity entry, so no orphaned
+    // spinner can ever resurface for a recycled conversation id.
+    get().setConversationActivity(id, null);
   },
 
   setConversationTitle: (id, title) => {

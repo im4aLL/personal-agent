@@ -42,6 +42,12 @@ import {
   selectSelectedConversation,
   useChatStore,
 } from "#store/chat";
+import {
+  abortConversationTurn,
+  finishConversationTurn,
+  startConversationTurn,
+  updateConversationTurnPhase,
+} from "./chat-stream-lifecycle";
 
 const MAX_STREAM_RETRIES = 2;
 const STREAM_RETRY_BASE_DELAY_MS = 1000;
@@ -294,6 +300,13 @@ function buildCoreMessages(messages: Message[]) {
 
 export function useChat() {
   const conversation = useChatStore(selectSelectedConversation);
+  const conversationId = conversation?.id ?? null;
+  // Subscription source of truth for the current turn: the store keeps
+  // activity per conversation id, so a stream that outlives this component
+  // instance (conversation switch) still reports correctly.
+  const isGenerating = useChatStore((state) =>
+    conversationId ? Boolean(state.conversationActivity[conversationId]) : false,
+  );
   const providers = useChatStore((state) => state.providers);
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
@@ -352,10 +365,8 @@ export function useChat() {
   // nothing here.
   const [lastRecallTokens, setLastRecallTokens] = useState(0);
 
-  const [isGenerating, setIsGenerating] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [isCompacting, setIsCompacting] = useState(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const compactAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -435,8 +446,10 @@ export function useChat() {
   );
 
   const stop = useCallback(() => {
-    abortControllerRef.current?.abort();
-  }, []);
+    if (conversationId) {
+      abortConversationTurn(conversationId);
+    }
+  }, [conversationId]);
 
   // Shared by auto-compact (streamAssistantResponse) and the manual compact
   // button (compactNow): generates a fresh summary over everything but the
@@ -525,15 +538,31 @@ export function useChat() {
     }
   }, [conversation, activeProvider, runCompaction]);
 
-  const streamAssistantResponse = useCallback(
-    async (conversationId: string, contextMessages: Message[], systemPrompt?: string) => {
+  /**
+   * Runs the assistant turn itself: compaction, streaming, retries, title
+   * generation, and error reporting.
+   *
+   * Kept separate from `streamAssistantResponse` below so that function stays a
+   * small lifecycle wrapper (register the turn, run it, always clear it)
+   * instead of growing the registry logic inline.
+   *
+   * @param conversationId - Conversation the turn belongs to.
+   * @param turnController - Per-turn abort controller; its signal drives the compaction and provider requests.
+   * @param contextMessages - Messages to send for this turn.
+   * @param systemPrompt - System prompt to send, when one is active.
+   */
+  const streamAssistantTurn = useCallback(
+    async (
+      conversationId: string,
+      turnController: AbortController,
+      contextMessages: Message[],
+      systemPrompt?: string,
+    ) => {
       if (!activeProvider) {
         return;
       }
 
-      setIsGenerating(true);
-      abortControllerRef.current = new AbortController();
-      const compactionSignal = abortControllerRef.current.signal;
+      const compactionSignal = turnController.signal;
       setLastRecallTokens(0);
 
       const modelInfo: MessageModelInfo = getSelectedModelInfo({
@@ -586,8 +615,6 @@ export function useChat() {
             }
           } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") {
-              setIsGenerating(false);
-              abortControllerRef.current = null;
               return;
             }
 
@@ -615,8 +642,6 @@ export function useChat() {
           toast.error("Conversation too long to send", {
             description: "Compaction failed. Try a shorter message or start a new chat.",
           });
-          setIsGenerating(false);
-          abortControllerRef.current = null;
           return;
         }
 
@@ -669,9 +694,6 @@ export function useChat() {
       let longestPartial: Pick<Message, "content" | "reasoning"> | null = null;
 
       for (let attempt = 0; attempt <= MAX_STREAM_RETRIES; attempt++) {
-        const abortController = new AbortController();
-        abortControllerRef.current = abortController;
-
         if (attempt > 0) {
           // Discard partial output from the interrupted attempt so the retry
           // does not concatenate duplicate reasoning or text.
@@ -702,7 +724,7 @@ export function useChat() {
             messages,
             ...(combinedSystemPrompt ? { system: combinedSystemPrompt } : {}),
             ...(hasTools ? { tools, stopWhen: stepCountIs(8) } : {}),
-            abortSignal: abortController.signal,
+            abortSignal: turnController.signal,
             reasoning:
               thinkingLevel !== "off" ? (THINKING_TO_REASONING[thinkingLevel] ?? "medium") : "none",
           });
@@ -713,18 +735,25 @@ export function useChat() {
 
           for await (const part of stream) {
             if (part.type === "text-delta") {
+              updateConversationTurnPhase(conversationId, turnController, "streaming");
               appendMessageContent(conversationId, assistantMessage.id, part.text);
             } else if (part.type === "reasoning-delta") {
+              updateConversationTurnPhase(conversationId, turnController, "thinking");
               appendMessageReasoning(conversationId, assistantMessage.id, part.text);
             } else if (part.type === "error") {
               throw part.error instanceof Error ? part.error : new Error(String(part.error));
             } else {
-              if (part.type === "abort") {
+              if (part.type === "tool-call") {
+                updateConversationTurnPhase(conversationId, turnController, "tool", part.toolName);
+              } else if (part.type === "tool-result" || part.type === "tool-error") {
+                updateConversationTurnPhase(conversationId, turnController, "streaming");
+              } else if (part.type === "abort") {
                 receivedAbort = true;
               } else if (part.type === "finish") {
                 finishReason = part.finishReason;
                 rawFinishReason = part.rawFinishReason;
               }
+
               if (import.meta.env.DEV) {
                 if (part.type === "tool-call") {
                   // eslint-disable-next-line no-console
@@ -751,7 +780,7 @@ export function useChat() {
             }
           }
 
-          if (receivedAbort || abortController.signal.aborted) {
+          if (receivedAbort || turnController.signal.aborted) {
             // The user stopped the turn: keep whatever arrived so far.
             setMessageStatus(conversationId, assistantMessage.id, "sent");
             persistConversation(conversationId);
@@ -840,6 +869,15 @@ export function useChat() {
             );
           }
           await new Promise((resolve) => setTimeout(resolve, delay));
+
+          if (turnController.signal.aborted) {
+            // Stopped while waiting to retry: keep what the last attempt
+            // produced and end the turn quietly, instead of waking up to wipe
+            // the partial output and send a request that is already cancelled.
+            setMessageStatus(conversationId, assistantMessage.id, "sent");
+            lastError = null;
+            break;
+          }
         }
       }
 
@@ -875,9 +913,6 @@ export function useChat() {
               : message,
         });
       }
-
-      setIsGenerating(false);
-      abortControllerRef.current = null;
     },
     [
       activeProvider,
@@ -894,6 +929,29 @@ export function useChat() {
       persistConversation,
       runCompaction,
     ],
+  );
+
+  /**
+   * Owns the lifecycle of one assistant turn: registers it so the sidebar can
+   * show activity and the stop button can reach it after a conversation switch,
+   * then clears it in `finally` so success, abort, error, compaction bail-out,
+   * and unexpected throws all end the same way.
+   */
+  const streamAssistantResponse = useCallback(
+    async (conversationId: string, contextMessages: Message[], systemPrompt?: string) => {
+      if (!activeProvider) {
+        return;
+      }
+
+      const turnController = startConversationTurn(conversationId);
+
+      try {
+        await streamAssistantTurn(conversationId, turnController, contextMessages, systemPrompt);
+      } finally {
+        finishConversationTurn(conversationId, turnController);
+      }
+    },
+    [activeProvider, streamAssistantTurn],
   );
 
   const sendMessage = useCallback(

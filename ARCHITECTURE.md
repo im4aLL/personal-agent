@@ -114,6 +114,7 @@ flowchart LR
         C5[sidebar groups: today, yesterday, previous7Days, monthGroups]
         C6[provider sync: key, status, summary, pending]
         C7[per-conversation summary + summarizedUpToId for context compaction]
+        C8[transient: conversationActivity per in-flight turn, in memory only]
     end
 
     subgraph AgentsState["useAgentsStore state"]
@@ -129,6 +130,7 @@ flowchart LR
     CS --- C5
     CS --- C6
     CS --- C7
+    CS --- C8
     AS --- A1
     AS --- A2
     AS --- A3
@@ -136,7 +138,7 @@ flowchart LR
 
 Key selectors and consumers:
 
-- `selectSelectedConversation(state)` (chat.ts:1257) drives `ChatArea` and `useChat`.
+- `selectSelectedConversation(state)` (chat.ts:1369) drives `ChatArea` and `useChat`.
 - `getSelectedModelInfo(state)` resolves the active model for message metadata.
 - Store actions wrap persistence: chat actions call `turso-repository`, agents actions call `agent-repository`, provider actions call `providerStorage` + `providerSync`.
 - `useChat` (hooks/use-chat.ts) is the only orchestrator that crosses both stores to compose the system prompt.
@@ -174,10 +176,11 @@ sequenceDiagram
 
 Details:
 
-- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly (use-chat.ts:648).
+- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly (use-chat.ts:673).
 - A stream counts as complete only when the provider sent a finish reason. A clean close without one (an upstream gateway or network layer cutting the SSE body during a long thinking phase) is retried up to 2 times; if every attempt is interrupted, the longest partial output is restored so the turn ends with a visible error instead of a silently truncated answer. A finish reason of `length` reports an output-limit error rather than a complete answer.
 - `proxyFetch` (lib/ai.ts) converts a standard `fetch` signature into a Tauri channel stream, and maps `AbortSignal` to `invoke("abort_stream")`.
 - Streaming chunks are appended to the message in the store, so the UI updates per token.
+- Turn activity and abort ownership live outside component instances: `conversationActivity` (`store/chat-transient.ts`) holds one entry per conversation with a turn in flight, and the `AbortController` registry lives in `hooks/chat-stream-lifecycle.ts`. `useChat` registers the turn before the first request (so the sidebar spinner covers auto-compaction too), updates its phase (`thinking` / `streaming` / `tool`) from stream parts, and clears it in a single `finally`; `deleteConversation` also clears the entry of a deleted conversation, so a row cannot leave an orphaned spinner behind. Switching conversations therefore neither hides a running turn nor breaks its stop button. None of this state is persisted.
 - Before the request is sent, `buildOutgoingContext` (lib/context.ts) collapses history into `[persisted summary] + [raw tail]` when a summary exists and its cutoff message is still present; otherwise it sends full history. If estimated tokens exceed 70% of the resolved context window and no valid summary covers the history, auto-compaction runs first (see section 9) before the real request goes out.
 - Non-Gemini providers get `tools: { fetchUrl, webSearch?, googleSearch?, duckduckgoSearch?, remember?, recall? }` (built by `buildEnabledTools`, gated on stored API keys/toggles; memory tools additionally require the master memory switch plus a configured Turso database and receive the current `conversationId` for short-term scoping) with `stopWhen: stepCountIs(8)`, so the model can call tools mid-stream and receive results back in the same `streamText` run.
 - When memory is enabled, a short tool-use instruction is appended to the system prompt (never any stored memory rows); the prompt is rebuilt from live store state at every send/regenerate/edit so Preferences changes apply to the next request without a reload.
@@ -283,8 +286,8 @@ Path aliases (tsconfig.json): `#components/*`, `#lib/*`, `#hooks/*`, `#store/*`.
 flowchart TD
     SRC[src] --> PAGES[pages: chat.tsx, settings.tsx]
     SRC --> COMP[components]
-    SRC --> STORE[store: chat.ts, agents.ts, chat-helpers.ts]
-    SRC --> HOOKS[hooks: use-chat.ts, use-mobile.ts]
+    SRC --> STORE[store: chat.ts, chat-transient.ts, agents.ts, chat-helpers.ts]
+    SRC --> HOOKS[hooks: use-chat.ts, chat-stream-lifecycle.ts, use-mobile.ts]
     SRC --> LIB[lib]
     COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, empty-state]
     COMP --> SET[settings: data-tab, providers-list, provider-form, provider-sync dialogs, web-search-tab, preferences-tab, database-requirement, agents-tab, agent-dialogs, appearance-tab]
@@ -300,8 +303,9 @@ Responsibilities by layer:
 - **components/settings** - settings UI with local component state; calls store actions.
 - **components/ui** - reusable shadcn/ui primitives (button, dialog, sidebar, combobox, etc.).
 - **components/chat-width-provider** - React context for the fixed-vs-full chat column width toggle, persisted via `lib/config.ts`.
-- **store** - zustand stores that own state + orchestrate persistence.
+- **store** - zustand stores that own state + orchestrate persistence; `chat-transient.ts` is the exception on the persistence side, holding the in-memory-only turn activity slice.
 - **hooks/use-chat** - chat orchestration (streaming, retries, title generation, offline handling, context compaction).
+- **hooks/chat-stream-lifecycle** - the turn lifecycle writer while a turn is in flight: per-conversation `AbortController` registry plus start / phase / finish / abort functions that keep activity honest across conversation switches. `store/chat.ts` clears the entry of a deleted conversation separately, as an orphan guard.
 - **lib** - stateless infrastructure: Turso wire client, repositories, provider storage/encryption/sync, Tauri proxy fetch, config keys, download helpers, AI SDK glue, context/token estimation (`context.ts`).
 - **lib/tools** - AI SDK `tool()` definitions the model can call mid-stream, each individually toggled on in Settings > Tool: `fetchUrl` (proxied GET + HTML-to-text), `webSearch` (Tavily API, also needs a saved API key), `googleSearch`/`duckduckgoSearch` (drive the Rust scripted-webview scrape via `search-window.ts`), `proxy-request` (shared `invoke("proxy")` wrapper). Memory tools `remember`/`recall` (Settings > Preferences master switch + Turso required) persist to the `memories` table via `memory-repository.ts`; see section 11.
 - **lib/types/memory.ts** - shared `MemoryType` (`short_term` | `long_term`), `MemoryRecord`, and the bounded `RecallResult` returned to the model.
