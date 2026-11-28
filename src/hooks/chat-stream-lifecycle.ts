@@ -1,3 +1,4 @@
+import { cancelConversationApprovals } from "#lib/subagent-approval";
 import { useChatStore } from "#store/chat";
 import type { ConversationActivityPhase } from "#store/chat-transient.types";
 
@@ -41,6 +42,9 @@ export function startConversationTurn(conversationId: string): AbortController {
  * throws all clear the indicator. The identity check keeps a superseded turn
  * from deleting a newer turn's registry entry or spinner.
  *
+ * It also cancels any pending subagent approval of that conversation, so a turn
+ * that ended abnormally cannot leave an orphaned approval dialog behind.
+ *
  * @param conversationId - Conversation the turn belonged to.
  * @param controller - Controller returned by {@link startConversationTurn} for this turn.
  */
@@ -51,6 +55,12 @@ export function finishConversationTurn(conversationId: string, controller: Abort
 
   activeTurns.delete(conversationId);
   useChatStore.getState().setConversationActivity(conversationId, null);
+  // A turn can end while a subagent approval is still waiting (a terminal
+  // stream error, for example). That request belongs to a turn nobody is
+  // driving anymore, so it is cancelled instead of leaving a dialog on screen
+  // whose result has nowhere to go. A turn that finished normally has no
+  // pending approval, which makes this a no-op.
+  cancelConversationApprovals(conversationId);
 }
 
 /**

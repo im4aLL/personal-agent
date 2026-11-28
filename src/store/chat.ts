@@ -16,6 +16,7 @@ import type { MergeSummary, SyncStatus } from "#lib/providerSync";
 import * as providerSync from "#lib/providerSync";
 import type { ConnectionMode, ModelInfo, ProviderInput } from "#lib/providers";
 import { fetchProviderModels } from "#lib/providers";
+import { cancelConversationApprovals } from "#lib/subagent-approval";
 import { getTursoConfig } from "#lib/turso";
 import {
   deleteConversation as deleteConversationRemote,
@@ -29,7 +30,13 @@ import {
   saveMessage,
   truncateMessages,
 } from "#lib/turso-repository";
-import type { Conversation, ConversationSummary, Message, MessageModelInfo } from "#lib/types/chat";
+import type {
+  Conversation,
+  ConversationSummary,
+  Message,
+  MessageModelInfo,
+  ProviderInfo,
+} from "#lib/types/chat";
 import { buildForkedConversation } from "./chat-fork";
 import { applyMessageEdit, isSummaryInvalidatedBy, regenerateMessages } from "./chat-helpers";
 import { createChatTransientSlice } from "./chat-transient";
@@ -38,23 +45,9 @@ import type { ChatTransientSlice } from "./chat-transient.types";
 // Re-exported here so existing imports (#store/chat) keep working after the id
 // generators moved to lib/ids.ts, which chat-fork.ts can import without a cycle.
 export { createConversationId, createMessageId } from "#lib/ids";
-export type { ConnectionMode, ProviderInput };
+export type { ConnectionMode, ProviderInfo, ProviderInput };
 
 const PROVIDER_SYNC_KEY_STORAGE_KEY = "personal-agent:provider-sync-key";
-
-export type ProviderInfo = {
-  id: string;
-  name: string;
-  label: string;
-  baseUrl: string;
-  apiKey: string;
-  isDefault: boolean;
-  connectionMode: ConnectionMode;
-  models: ModelInfo[];
-  isLoadingModels?: boolean;
-  modelsError?: string | null;
-  syncEnabled?: boolean;
-};
 
 export const DEFAULT_CONVERSATION_TITLE = "New chat";
 
@@ -651,6 +644,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Tool counts belong to the conversation, so they go with it. Read from the
     // entries themselves, so this does not depend on loaded messages.
     get().clearConversationToolActivity(id);
+    // A pending subagent approval names this conversation, so it cannot outlive
+    // it: the dialog closes and the awaiting tool call gets a cancelled result.
+    cancelConversationApprovals(id);
   },
 
   setConversationTitle: (id, title) => {

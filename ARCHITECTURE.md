@@ -30,6 +30,7 @@ flowchart LR
     LIB -->|fetch /v2/pipeline| TURSO
     RUST -->|reqwest streaming| PROVIDER
     LIB -->|AI SDK tool calls: fetchUrl, webSearch, googleSearch, duckduckgoSearch| RUST
+    LIB -->|spawnSubagent: approval, then nested generateText on the same provider/model| PROVIDER
     RUST -->|reqwest / scripted webview window| WEB
 ```
 
@@ -39,7 +40,7 @@ Three distinct outbound paths exist from the frontend:
   Rust is not involved in SQL at all.
 - **AI path**: `invoke("proxy_stream")` -> Rust reqwest -> provider API, streaming back over a Tauri `Channel`.
   This bypasses browser CORS and lets the webview connect to arbitrary OpenAI-compatible endpoints.
-- **Tool-call path**: the model itself decides to call a tool (`fetchUrl`, `webSearch`, `googleSearch`, `duckduckgoSearch`, plus opt-in `remember`/`recall` for memory) mid-stream; each tool's `execute` runs in the frontend and either proxies an HTTP request through Rust (`proxy`/`proxy_bytes`), drives a dedicated scripted webview window for search engines that require an interactive/human-driven page load, or queries Turso directly (memory tools). See sections 9-11.
+- **Tool-call path**: the model itself decides to call a tool (`fetchUrl`, `webSearch`, `googleSearch`, `duckduckgoSearch`, plus opt-in `remember`/`recall` for memory) mid-stream; each tool's `execute` runs in the frontend and either proxies an HTTP request through Rust (`proxy`/`proxy_bytes`), drives a dedicated scripted webview window for search engines that require an interactive/human-driven page load, or queries Turso directly (memory tools). One of those tools is `spawnSubagent`, which delegates a self-contained task to a nested model call on the same provider and model, but only after the user approves it in the app-wide approval dialog (see section 12). See sections 9-12.
 
 ## 2. Component tree
 
@@ -77,6 +78,7 @@ flowchart TD
     MI --> CUI[ContextUsageIndicator + Compact button]
 
     LAYOUT --> CWP[ChatWidthProvider: fixed vs full chat width]
+    LAYOUT --> SAD[SubagentApprovalDialog: app-wide subagent approval gate]
 
     SETPAGE --> NAV[Section nav: Data, Providers, Tool, Preferences, Appearance, Instructions, Skills, Agents]
     SETPAGE --> WST[WebSearchTab: Tavily key, Google/DuckDuckGo toggles]
@@ -149,6 +151,7 @@ Key selectors and consumers:
 - Store actions wrap persistence: chat actions call `turso-repository`, agents actions call `agent-repository`, provider actions call `providerStorage` + `providerSync`.
 - `forkConversation(sourceId, upToMessageId?)` copies a conversation through the pure builder in `store/chat-fork.ts`, inserts the copy at the head of `conversations` and `today`, marks it loaded, selects it, and persists it with `saveConversation` (conversation row plus every copied message row in one batched call). It is `null`-returning and never mutates the source conversation.
 - `useChat` (hooks/use-chat.ts) is the only orchestrator that crosses both stores to compose the system prompt.
+- Subagent approvals are deliberately not store state: pending requests, their resolvers, and their subscribers live in the module-level queue in `lib/subagent-approval.ts`, which `hooks/use-subagent-approval.ts` adapts to React through `useSyncExternalStore`. There is no subagent store and no persisted consent.
 - `useForkConversation` (hooks/use-fork-conversation.ts) is the only orchestrator for forking: it owns the busy guard (turn in flight, manual compaction window, streaming message, or messages still loading), the lazy message load with two distinct post-await error outcomes (a load-failure toast, and a separate "no longer exists" toast when the source row is gone), the store call, the toasts, and the navigation to `/`.
 
 ## 4. Chat send flow (frontend -> Rust proxy -> AI provider)
@@ -168,7 +171,7 @@ sequenceDiagram
     UI->>HOOK: sendMessage(content, attachments)
     HOOK->>AGENTS: read active instruction / skill / agent content
     HOOK->>STORE: addMessage(user message)
-    HOOK->>SDK: streamText with createOpenAICompatible
+    HOOK->>SDK: streamText with createChatModel (lib/chat-model.ts)
     SDK->>AIPROXY: fetch(url, init) via proxyFetch
     AIPROXY->>RUST: invoke("proxy_stream", { request, channel })
     RUST->>PROVIDER: reqwest streaming request
@@ -184,13 +187,13 @@ sequenceDiagram
 
 Details:
 
-- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly. The choice is made by `shouldUseProxy` (lib/providers.ts) and applied in `streamAssistantTurn` (`hooks/use-chat.ts`).
+- When `connectionMode` is `proxy`, the AI SDK gets `fetch: proxyFetch`; otherwise the webview fetches directly. The choice is made by `shouldUseProxy` (lib/providers.ts) and applied inside `createChatModel` (`lib/chat-model.ts`); `hooks/use-chat.ts` keeps `shouldUseProxy` only to shape the error toast.
 - A stream counts as complete only when the provider sent a finish reason. A clean close without one (an upstream gateway or network layer cutting the SSE body during a long thinking phase) is retried up to 2 times; if every attempt is interrupted, the longest partial output is restored so the turn ends with a visible error instead of a silently truncated answer. A finish reason of `length` reports an output-limit error rather than a complete answer.
 - `proxyFetch` (lib/ai.ts) converts a standard `fetch` signature into a Tauri channel stream, and maps `AbortSignal` to `invoke("abort_stream")`.
 - Streaming chunks are appended to the message in the store, so the UI updates per token.
-- Turn activity and abort ownership live outside component instances: `conversationActivity` (`store/chat-transient.ts`) holds one entry per conversation with a turn in flight, `compactingConversations` in the same slice holds the ids of conversations with a manual compaction running, and the `AbortController` registry lives in `hooks/chat-stream-lifecycle.ts`. `useChat` registers the turn before the first request (so the sidebar spinner covers auto-compaction too), updates its phase (`thinking` / `streaming` / `tool`) from stream parts, and clears it in a single `finally`; `compactNow` marks and clears the compaction window in the same slice, which is how the composer disable state and the fork busy guard see a compaction that has no turn and no streaming message. `deleteConversation` also clears the activity, compaction, and tool-activity entries of a deleted conversation, so a row cannot leave an orphaned spinner or a permanently blocked fork behind. Switching conversations therefore neither hides a running turn nor breaks its stop button. None of this state is persisted.
+- Turn activity and abort ownership live outside component instances: `conversationActivity` (`store/chat-transient.ts`) holds one entry per conversation with a turn in flight, `compactingConversations` in the same slice holds the ids of conversations with a manual compaction running, and the `AbortController` registry lives in `hooks/chat-stream-lifecycle.ts`. `useChat` registers the turn before the first request (so the sidebar spinner covers auto-compaction too), updates its phase (`thinking` / `streaming` / `tool`) from stream parts, and clears it in a single `finally` that also cancels any pending subagent approval of that conversation (section 12); `compactNow` marks and clears the compaction window in the same slice, which is how the composer disable state and the fork busy guard see a compaction that has no turn and no streaming message. `deleteConversation` also clears the activity, compaction, and tool-activity entries of a deleted conversation, so a row cannot leave an orphaned spinner or a permanently blocked fork behind. Switching conversations therefore neither hides a running turn nor breaks its stop button. None of this state is persisted.
 - Before the request is sent, `buildOutgoingContext` (lib/context.ts) collapses history into `[persisted summary] + [raw tail]` when a summary exists and its cutoff message is still present; otherwise it sends full history. If estimated tokens exceed 70% of the resolved context window and no valid summary covers the history, auto-compaction runs first (see section 9) before the real request goes out.
-- Non-Gemini providers get `tools: { fetchUrl, webSearch?, googleSearch?, duckduckgoSearch?, remember?, recall? }` (built by `buildEnabledTools`, gated on stored API keys/toggles; memory tools additionally require the master memory switch plus a configured Turso database and receive the current `conversationId` for short-term scoping) with `stopWhen: stepCountIs(8)`, so the model can call tools mid-stream and receive results back in the same `streamText` run.
+- Non-Gemini providers get `tools: { fetchUrl, webSearch?, googleSearch?, duckduckgoSearch?, createPdf?, remember?, recall?, spawnSubagent }` (built by `buildEnabledTools` in `lib/tools/registry.ts`; research, search, PDF, and memory tools are gated on stored API keys/toggles while `spawnSubagent` is registered for every non-Gemini provider regardless; memory tools additionally require the master memory switch plus a configured Turso database and receive the current `conversationId` for short-term scoping; `fetchUrl`/`webSearch` come from the shared read-only `buildResearchTools` set that subagents also use) with `stopWhen: stepCountIs(8)`, so the model can call tools mid-stream and receive results back in the same `streamText` run. Those tools are built by `lib/tools/registry.ts`, not by `useChat`, so the tool set can grow without growing the hook.
 - When memory is enabled, a short tool-use instruction is appended to the system prompt (never any stored memory rows); the prompt is rebuilt from live store state at every send/regenerate/edit so Preferences changes apply to the next request without a reload.
 - Conversation and messages are persisted after stream completion (or retry after transient errors with up to 2 retries).
 - Attachments are flattened into the user message before sending (`buildUserContent`): images become data-URL image parts, PDFs are text-extracted through Rust (`extract_pdf_text`) and sent as text, and every other supported text file is read as text - so non-image attachments travel as plain text parts rather than binary.
@@ -294,12 +297,14 @@ flowchart TD
     SRC[src] --> PAGES[pages: chat.tsx, settings.tsx]
     SRC --> COMP[components]
     SRC --> STORE[store: chat.ts, chat-transient.ts, chat-fork.ts, agents.ts, chat-helpers.ts]
-    SRC --> HOOKS[hooks: use-chat.ts, use-fork-conversation.ts, chat-stream-lifecycle.ts, use-mobile.ts]
+    SRC --> HOOKS[hooks: use-chat.ts, use-fork-conversation.ts, use-subagent-approval.ts, chat-stream-lifecycle.ts, use-mobile.ts]
     SRC --> LIB[lib]
-    COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, tool-activity, empty-state]
+    COMP --> CHAT[chat: chat-area, header, list, bubble, input, tag-editor, markdown, thinking-block, tool-activity, subagent-approval-dialog, empty-state]
     COMP --> SET[settings: data-tab, providers-list, provider-form, provider-sync dialogs, web-search-tab, preferences-tab, database-requirement, agents-tab, agent-dialogs, appearance-tab]
     COMP --> UI[ui: shadcn-style primitives]
-    LIB --> TOOLS[tools: web-search, google-search, duckduckgo-search, fetch-url, remember, recall, search-window, proxy-request]
+    LIB --> TOOLS[tools: registry, research, subagent, web-search, google-search, duckduckgo-search, fetch-url, remember, recall, create-pdf, search-window, proxy-request]
+    LIB --> MODEL[chat-model.ts: the single provider -> AI SDK model factory + reasoning mapping]
+    LIB --> SUB[subagent.ts: one nested run; subagent-approval.ts: in-memory approval queue]
     LIB --> IDS[ids.ts: conversation and message id factories]
     LIB --> TYPES[types/chat.ts: Message, Conversation, UserInstruction, Skill, CustomAgent; types/memory.ts: MemoryType, MemoryRecord, RecallResult]
 ```
@@ -315,8 +320,12 @@ Responsibilities by layer:
 - **store/chat-fork** - pure conversation copy semantics: cut point, new ids, sequential timestamps, title rules, and the summary remap. It imports no store and no repository, which keeps the oversized `store/chat.ts` down to one thin action and keeps the copy rules in one place.
 - **hooks/use-chat** - chat orchestration (streaming, retries, title generation, offline handling, context compaction).
 - **hooks/use-fork-conversation** - fork orchestration only: the busy guard, the lazy message load (whose post-await path distinguishes a load failure from a source that no longer exists), the store call, the toasts, and the redirect to `/`. Both fork entry points (header button, per-message action) share it.
+- **hooks/use-subagent-approval** - a `useSyncExternalStore` adapter over the approval queue in `lib/subagent-approval.ts`. It copies no state into a store; the queue is a module-level in-memory registry because the requesting side (`tool.execute`) is plain TypeScript.
 - **hooks/chat-stream-lifecycle** - the turn lifecycle writer while a turn is in flight: per-conversation `AbortController` registry plus start / phase / finish / abort functions that keep activity honest across conversation switches. `store/chat.ts` clears the entry of a deleted conversation separately, as an orphan guard.
 - **lib** - stateless infrastructure: Turso wire client, repositories, provider storage/encryption/sync, Tauri proxy fetch, config keys, download helpers, AI SDK glue, context/token estimation (`context.ts`), and the conversation/message id factories (`ids.ts`).
+- **lib/chat-model** - the one place that turns a stored provider into an AI SDK model (`createChatModel`) plus the thinking-level to reasoning-effort mapping (`resolveReasoningEffort`). `use-chat.ts`, `title.ts`, and `subagent.ts` all use it, so proxy routing and Opencode Go session headers cannot drift between the parent stream, titles, summaries, and nested runs.
+- **lib/subagent** - one nested run (stateless): prompt composition, per-step token budget stop condition, timeout, parent-abort forwarding, report truncation, and the subagent policy constants.
+- **lib/subagent-approval** - consent and nothing else: a module-level FIFO queue of pending spawn requests, the promise resolvers, the subscribers, and the abort/conversation-delete cancellation paths. It holds no persistence and knows nothing about models or tools.
 - **lib/tools** - AI SDK `tool()` definitions the model can call mid-stream, each individually toggled on in Settings > Tool: `fetchUrl` (proxied GET + HTML-to-text), `webSearch` (Tavily API, also needs a saved API key), `googleSearch`/`duckduckgoSearch` (drive the Rust scripted-webview scrape via `search-window.ts`), `proxy-request` (shared `invoke("proxy")` wrapper). Memory tools `remember`/`recall` (Settings > Preferences master switch + Turso required) persist to the `memories` table via `memory-repository.ts`; see section 11.
 - **lib/types/memory.ts** - shared `MemoryType` (`short_term` | `long_term`), `MemoryRecord`, and the bounded `RecallResult` returned to the model.
 
@@ -371,22 +380,25 @@ flowchart TD
 - If compaction itself fails (e.g. provider error), the send proceeds with full history rather than blocking the message.
 - `ContextUsageIndicator` (message-input.tsx) surfaces the same `estimateTokens`/`resolveContextWindow` numbers live in the UI so the user sees usage before it triggers compaction.
 
-## 10. Agentic tool calling (web search / fetch)
+## 10. Agentic tool calling (web search / fetch / delegation)
 
 ```mermaid
 flowchart LR
-    HOOK2[useChat: buildEnabledTools] -->|gated on stored keys/toggles| TOOLS2[fetchUrl / webSearch / googleSearch / duckduckgoSearch]
-    TOOLS2 -->|fetchUrl, webSearch| PR[proxy-request.ts: invoke proxy] --> RUSTP[proxy.rs]
+    HOOK2[useChat: buildEnabledTools] -->|gated on stored keys/toggles| RTOOLS[buildResearchTools: fetchUrl / webSearch]
+    HOOK2 -->|parent only| TOOLS2[googleSearch / duckduckgoSearch / createPdf / remember / recall]
+    HOOK2 -->|non-Gemini only| SPAWN[spawnSubagent]
+    RTOOLS -->|fetchUrl, webSearch| PR[proxy-request.ts: invoke proxy] --> RUSTP[proxy.rs]
     TOOLS2 -->|googleSearch, duckduckgoSearch| SWTS[search-window.ts: invoke google_search / duckduckgo_search]
     SWTS --> RUSTSW[search_window.rs: open scripted WebviewWindow, poll for user click]
     RUSTP --> EXT1[Tavily API / arbitrary fetched URL]
     RUSTSW --> EXT2[Google / DuckDuckGo results page, visible to the user]
 ```
 
-- Tools are disabled entirely for Gemini-family providers (`isGeminiProvider`) due to a known 400 with tool schemas; otherwise `buildEnabledTools` assembles whichever tools are individually toggled on in `WebSearchTab` settings - `fetchUrl` and `googleSearch`/`duckduckgoSearch` are plain on/off switches, `webSearch` additionally requires a saved Tavily API key.
+- Tools are disabled entirely for Gemini-family providers (`isGeminiProvider` in `lib/providers.ts`) due to a known 400 with tool schemas; otherwise `buildEnabledTools` (`lib/tools/registry.ts`) assembles whichever tools are individually toggled on in `WebSearchTab` settings - `fetchUrl` and `googleSearch`/`duckduckgoSearch` are plain on/off switches, `webSearch` additionally requires a saved Tavily API key. `spawnSubagent` is the exception: it is registered for every non-Gemini provider regardless of those toggles, and only the read-only research tools it inherits follow them, which is why its description is derived from the research set actually built.
 - `streamText` is called with `stopWhen: stepCountIs(8)`, so the model can chain multiple tool calls (e.g. search then fetchUrl) within one send before the AI SDK forces a stop.
 - Each assistant turn surfaces its tool-call count live from `fullStream`: `useChat` maps `tool-call` / `tool-result` / `tool-error` parts to the transient `messageToolActivity` slice, and `ToolActivity` (`components/chat/tool-activity.tsx`) renders the count plus an expandable per-call list inside that message's bubble. Counts aggregate every step of the run, are keyed by assistant message id, restarted by a retry, cleared on message/conversation removal, and stay session-only: nothing is persisted and reloading the app drops them. A call whose turn ends before its settlement part arrives (user stop, terminal stream error, exhausted retries) is finalized as `interrupted` rather than left running, so no spinner outlives its turn.
 - `googleSearch`/`duckduckgoSearch` are deliberately human-in-the-loop: they open a real, visible Tauri window on the actual results page (not a headless scrape) because both engines block scripted traffic; the model waits on `poll_for_results` until the user reviews results and clicks "Done".
+- Subagent delegation is the one model-initiated tool that also needs the user's consent before it runs: `spawnSubagent` registers only for non-Gemini providers and opens the app-wide approval dialog unless the composer's one-shot `Allow subagents` toggle was on for that turn. See section 12.
 
 ## 11. Agent memory (remember / recall)
 
@@ -408,3 +420,42 @@ flowchart LR
 - `recall` results are bounded by the configured token cap (default 500, range 1-2000), counting labels and separators via `estimateTextTokens`; oversized rows are truncated or omitted and the result carries a `truncated` flag. The formatter lives in `memory-repository.ts` so cap enforcement and label overhead stay in one place.
 - Memory failures are bounded `{ error }` / empty-result tool results that never abort the assistant response. Disabling memory stops new reads/writes but keeps existing rows for re-enabling; clearing requires confirmation in Preferences.
 - There are no embeddings, vector search, or automatic per-turn extraction - retrieval is an explicit, bounded tool lookup.
+
+## 12. Subagents (spawnSubagent)
+
+Plan: `plans/04.subagent-tool.md`.
+
+```mermaid
+sequenceDiagram
+    participant PARENT as parent streamText
+    participant TOOL as spawnSubagent (tools/subagent.ts)
+    participant QUEUE as subagent-approval.ts
+    participant DIALOG as SubagentApprovalDialog (Layout)
+    participant NESTED as nested generateText (lib/subagent.ts)
+
+    PARENT->>TOOL: execute({ task }, signal)
+    TOOL->>TOOL: runtime, depth, per-turn budget
+    alt one-shot toggle was on for this turn
+        TOOL->>TOOL: skip the dialog (logged as source=turn-flag)
+    else no consent yet
+        TOOL->>QUEUE: requestSubagentApproval(...)
+        QUEUE-->>DIALOG: active request via useSyncExternalStore
+        DIALOG-->>QUEUE: Approve / Deny / Escape / close
+        QUEUE-->>TOOL: approved, denied, or cancelled
+    end
+    TOOL->>TOOL: acquire one of 5 in-flight slots
+    TOOL->>NESTED: runSubagent (research tools only, 120s, 150k budget)
+    NESTED-->>TOOL: report (capped at ~2k tokens) or error
+    TOOL->>TOOL: release slot in finally
+    TOOL-->>PARENT: { report, truncated? } or { error }
+```
+
+- **Delegation.** The parent model may hand one self-contained task to a nested `generateText` call that uses the parent's provider and model, read at execution time from `useChatStore` through a getter, so a model change mid-turn applies. The nested run inherits the parent system prompt (base prompt plus active instruction, skill, or agent) and adds its own focused instruction; it never receives the parent conversation history, compaction summary, or attachments. The report comes back as a normal tool result and is capped at `SUBAGENT_RESULT_TOKEN_CAP` (2,000 estimated tokens, about 8,000 characters, budget and truncation notes included) so it cannot overflow the parent context.
+- **Approval is mandatory per spawn call.** A model-initiated spawn creates a pending request in `lib/subagent-approval.ts` before any nested request exists, and nothing runs until the user clicks Approve in `SubagentApprovalDialog`, which is mounted once in `Layout` so it stays visible across conversation switches and routes. Deny, Escape, the close button, and overlay clicks all resolve `denied`, which prevents the nested run and leaves the parent to answer anyway; stopping the parent turn, deleting the conversation, or an abort resolves `cancelled`, which also returns an error-shaped tool result the parent can answer around. The dialog is modal, so while a request is pending the only user actions are Deny and Approve (Escape, the close button, and an overlay click all count as Deny), and stopping the turn from the composer is not reachable; that is why stop/turn-end, conversation delete, and parent abort are the programmatic paths that cancel a pending request. A turn that ends without settling its request (a terminal stream error, for example) is cleaned up by `finishConversationTurn` (`hooks/chat-stream-lifecycle.ts`), which cancels every pending approval of that conversation so no dialog outlives its turn. Pending requests are a module-level FIFO queue with one visible head, so parallel spawn calls produce dialogs one at a time, in request order, and each resolves exactly once. `requestedAt` is informational only: array order defines the queue.
+- **Escape and overlays.** Escape performs one action for dialog-like surfaces (a dialog, popover, combobox popup, or sheet): it dismisses that surface and does not stop the turn. The composer's window-level Escape shortcut ignores a key press whose target is inside a `[role="dialog"]` surface, and every Radix dialog and popover surface, the Base UI combobox popup used by the model selector, and a sheet set that role, so an Escape press that dismisses the approval dialog, the Settings dialog, a sheet, a popover, or a combobox popup dismisses only that surface and never also stops the parent turn; a dropdown menu (`role="menu"`) and a select (`role="listbox"`) do not match, so Escape with one of those open closes it and also stops the running turn, which is pre-existing behavior. The guard keys on the event target because Radix dismisses from a `document` capture listener, which resolves and empties the approval queue before the composer's `window` bubble listener runs, so the queue tells it nothing about what just happened. After a deny, a further Escape once the dialog has closed stops the turn like any other Escape. The consequence is intentional: while the approval dialog is open the only user actions are Deny and Approve, so a keyboard Stop takes two presses (Deny, then Escape), while turn end, conversation delete, and parent abort still cancel the turn directly.
+- **The one bypass is the composer's one-shot `Allow subagents` toggle.** It is captured when the message is sent and threaded through `sendMessage` -> `streamAssistantResponse` -> `buildEnabledTools` -> `createSubagentTool`. It is never persisted, never model-controlled, and never inferred from prompt text. The captured value covers that whole user turn, including the AI SDK's automatic in-turn stream retries; the user-facing retry, regenerate, and edit paths start a new turn with it off, so they prompt again. A denied or cancelled approval returns before a slot is acquired, so an open dialog never holds one of the five slots.
+- **Limits.** At most `SUBAGENT_MAX_PER_TURN` (5) subagents per parent turn, including the AI SDK's automatic in-turn stream retries, from a turn-scoped budget created once in `streamAssistantTurn` and threaded through `buildEnabledTools` into every tool instance; at most 5 running at once across the app from a module-level limiter; nesting depth 1 (`SUBAGENT_DEPTH`, enforced both by not registering the tool in the nested set and by an explicit guard); a 120s timeout (`SUBAGENT_TIMEOUT_MS`); a 150k estimated-token budget per run (`SUBAGENT_TOKEN_BUDGET`, checked per completed step through a custom `stopWhen`); and the ~2k report cap, which `boundReport` enforces on the final text, so the budget note is reserved inside the cap rather than appended past it. The budget is checked before approval and incremented only after a slot is acquired, so denied, busy, or early-returned calls consume no quota. The pre-flight token estimate and the budget note are guard rails that are hard to reach with the 8,000-character task cap, the 8,000-character `fetchUrl` cap, and the 4-step limit; they require temporarily lowering the constant to observe. Every limit failure is an error-shaped tool result, never a throw, and every acquired slot is released in a `finally`.
+- **Excluded tools.** A subagent gets only `fetchUrl` and `webSearch` from `buildResearchTools`, gated by the same Settings > Tool switches as the parent: `spawnSubagent` would break the depth limit, `googleSearch`/`duckduckgoSearch` open a human-in-the-loop window a background run can never satisfy, `createPdf` writes files, `remember` writes to Turso, and `recall` would surface stored personal memory into a report the parent never asked to retrieve. `lib/tools/research.ts` is a security boundary, not a convenience list. The registry builds that set once per turn and passes it by reference to the subagent tool, which uses the same object for its description and for the nested run, so a mid-turn Settings change cannot make them disagree. The tool description and the nested research instruction are both derived from that set, with separate search-plus-fetch, search-only, and fetch-only instructions, so a subagent is never told to fetch or search with a tool it does not have.
+- **Provider session.** The nested run reuses the parent `conversationId` for the `x-opencode-session` header, so it reports the same Opencode Go provider session as the in-flight parent stream. No per-run suffix was added. This is a known behavior, not a resolved guarantee: it must be verified manually on a live Opencode Go provider, and only a confirmed conflict there would justify a per-run session suffix for the nested call.
+- **Nothing is persisted.** No `Message` field, schema, config key, or `localStorage` entry was added, no Zustand slice or store was created, and a reload drops every pending approval and report. Reports appear only inside the parent answer. Subagents are unavailable on Gemini providers, where tools are disabled entirely.
+- Development builds log exactly one summary line per run (`steps`, tokens, duration, truncation, task length, and an `outcome` of `completed` / `empty` / `timeout` / `cancelled` / `rejected` / `failed`), emitted once from `runSubagent`'s `finally` after its inner run returns, so even an empty task, an oversized pre-flight rejection, or an already-aborted parent signal (logged as `cancelled`) produces a line. Each approval decision logs one line too (decision, source `dialog` / `turn-flag` / `abort`, conversation id, task length). The task text is never logged, and nothing is logged outside DEV builds.

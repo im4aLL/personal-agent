@@ -1,6 +1,8 @@
 import { ArrowLeftIcon } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { SubagentApprovalDialog } from "#components/chat/subagent-approval-dialog";
 import { Toaster } from "#components/ui/sonner";
+import { useSubagentApproval } from "#hooks/use-subagent-approval";
 import { selectSelectedConversation, useChatStore } from "#store/chat";
 import { AppSidebar } from "./app-sidebar";
 import { ChatWidthProvider } from "./chat-width-provider";
@@ -18,6 +20,10 @@ export function Layout() {
     (state) => selectSelectedConversation(state) != null,
   );
   const showTopBar = !isChatRoute || !hasSelectedConversation;
+  // Mounted app-wide, not inside ChatArea: a pending subagent request must stay
+  // visible if the user switches conversations or opens Settings while the
+  // parent turn is still running.
+  const subagentApproval = useSubagentApproval();
 
   return (
     <ThemeProvider>
@@ -47,6 +53,11 @@ export function Layout() {
               </SidebarProvider>
             </TooltipProvider>
           </div>
+          <SubagentApprovalDialog
+            request={subagentApproval.request}
+            onApprove={subagentApproval.approve}
+            onDeny={subagentApproval.deny}
+          />
           <Toaster />
         </ChatWidthProvider>
       </ShowMessageIconsProvider>

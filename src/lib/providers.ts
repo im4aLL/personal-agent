@@ -36,6 +36,8 @@ export type TestConnectionResult = {
 
 export const OPENCODE_SESSION_HEADER = "x-opencode-session";
 
+const GEMINI_BASE_URL_MARKER = "generativelanguage.googleapis.com";
+
 const APP_VERSION =
   typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "dev";
 
@@ -44,6 +46,24 @@ export const PERSONAL_AGENT_USER_AGENT = `personal-agent/${APP_VERSION}`;
 // Go handling is URL-sniffed (opencode.ai/zen/go), not provider-typed, so custom-domain mirrors won't match.
 export function isOpencodeGo(baseUrl: string): boolean {
   return baseUrl.toLowerCase().includes("opencode.ai/zen/go");
+}
+
+/**
+ * Reports whether a provider is Gemini-family.
+ *
+ * The AI SDK's generic OpenAI-compatible layer drops Gemini's required
+ * `thought_signature` on function-call turns, so multi-turn tool calls always
+ * fail with a 400 on Gemini models. Tools are disabled for these providers
+ * until that is fixed upstream: https://github.com/vercel/ai/issues/11590
+ *
+ * The check is URL-sniffed, like the Opencode Go check, so a custom-domain
+ * mirror is not detected.
+ *
+ * @param baseUrl - Provider base URL.
+ * @returns `true` when the provider is Gemini-family.
+ */
+export function isGeminiProvider(baseUrl: string): boolean {
+  return baseUrl.includes(GEMINI_BASE_URL_MARKER);
 }
 
 export function shouldUseProxy(provider: {

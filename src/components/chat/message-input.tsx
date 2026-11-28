@@ -567,12 +567,16 @@ function ContextUsageIndicator({
 export function MessageInput() {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // One-shot consent for the next send only. Never persisted, never derived
+  // from prompt text, and reset as soon as the message is dispatched.
+  const [allowSubagents, setAllowSubagents] = useState(false);
   const [slashOpen, setSlashOpen] = useState(false);
   const {
     sendMessage,
     stop,
     isGenerating,
     canSend,
+    canUseSubagents,
     isOffline,
     messages,
     systemPrompt,
@@ -754,9 +758,46 @@ export function MessageInput() {
     textareaRef.current?.focus();
   }, []);
 
+  // Consent is scoped to one turn, so it is cleared whenever the target
+  // conversation changes instead of silently applying to the next message in a
+  // different conversation. `ChatArea` also remounts this composer per
+  // conversation id, so this is a defense that does not depend on that key.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the conversation id is a deliberate reset trigger and the body reads nothing else on purpose
+  useEffect(() => {
+    setAllowSubagents(false);
+  }, [conversation?.id]);
+
+  // A turn the composer did not start (regenerate, edit, retry) ignores the
+  // toggle, so the button must not keep showing consent for it.
+  useEffect(() => {
+    if (isGenerating) {
+      setAllowSubagents(false);
+    }
+  }, [isGenerating]);
+
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+
+      // One Escape performs one action: a key press inside a dialog, popover,
+      // combobox popup, or sheet dismisses that surface and must not also stop the
+      // turn. Every Radix dialog and popover surface, the Base UI combobox popup
+      // used by the model selector, and a sheet set `role="dialog"`, so all of them
+      // match the guard below. A dropdown menu sets `role="menu"` and a select sets
+      // `role="listbox"`, so Escape with one of those open still stops the turn.
+      //
+      // The approval dialog relies on this: Radix dismisses it on a `document`
+      // capture listener, which resolves the request as denied and empties the
+      // queue synchronously, so by the time this `window` bubble listener runs the
+      // queue length says nothing about what just happened. The event target is the
+      // ordering-independent signal.
+      //
+      // After a deny, a further Escape once the dialog has closed stops the turn
+      // like any other Escape: the content stays mounted through its exit
+      // animation, so only a press in that window is swallowed by the guard.
+      if (event.target instanceof Element && event.target.closest('[role="dialog"]') !== null) {
+        return;
+      }
 
       if (slashOpen) {
         event.preventDefault();
@@ -794,9 +835,15 @@ export function MessageInput() {
       return;
     }
     const currentAttachments = [...attachments];
+    // Captured before resetting so this send keeps the consent the user gave,
+    // and the next turn starts from off again.
+    const allowSubagentsForThisSend = allowSubagents;
     setValue("");
     setAttachments([]);
-    void sendMessage(trimmed, currentAttachments.length > 0 ? currentAttachments : undefined);
+    setAllowSubagents(false);
+    void sendMessage(trimmed, currentAttachments.length > 0 ? currentAttachments : undefined, {
+      allowSubagents: allowSubagentsForThisSend,
+    });
   }
 
   function handleStop() {
@@ -1066,6 +1113,28 @@ export function MessageInput() {
           </Button>
           <ModelSelector />
           <ThinkingSelector />
+          {canUseSubagents && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={allowSubagents ? "secondary" : "ghost"}
+                  size="sm"
+                  className="h-9 shrink-0 gap-1 px-2 text-xs"
+                  aria-pressed={allowSubagents}
+                  aria-label="Allow subagents for this message"
+                  disabled={isGenerating}
+                  onClick={() => setAllowSubagents((current) => !current)}
+                >
+                  <BotIcon className="size-3.5" />
+                  <span>Subagents</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                Automatically approve subagent requests for this message
+              </TooltipContent>
+            </Tooltip>
+          )}
           {activeProvider && (
             <div className="group/context-actions ml-auto hidden items-center gap-2 sm:flex">
               <Tooltip>

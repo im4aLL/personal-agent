@@ -1,20 +1,12 @@
 "use client";
 
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { FilePart, TextPart, UserContent } from "@ai-sdk/provider-utils";
-import { APICallError, stepCountIs, streamText, type Tool } from "ai";
+import { APICallError, stepCountIs, streamText } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isProxyStreamError, proxyFetch } from "#lib/ai";
-import {
-  loadCreatePdfEnabled,
-  loadDuckDuckGoSearchEnabled,
-  loadFetchEnabled,
-  loadGoogleSearchEnabled,
-  loadMemoryEnabled,
-  loadTavilyApiKey,
-  loadWebSearchEnabled,
-} from "#lib/config";
+import { isProxyStreamError } from "#lib/ai";
+import { createChatModel, resolveReasoningEffort } from "#lib/chat-model";
+import { loadMemoryEnabled } from "#lib/config";
 import {
   buildOutgoingContext,
   estimateTextTokens,
@@ -23,16 +15,10 @@ import {
   resolveContextWindow,
   shouldCompact,
 } from "#lib/context";
-import { buildOpencodeGoHeaders, shouldUseProxy } from "#lib/providers";
+import { isGeminiProvider, shouldUseProxy } from "#lib/providers";
+import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.types";
 import { generateConversationSummary, generateConversationTitle } from "#lib/title";
-import { createPdfTool } from "#lib/tools/create-pdf";
-import { createDuckDuckGoSearchTool } from "#lib/tools/duckduckgo-search";
-import { createFetchUrlTool } from "#lib/tools/fetch-url";
-import { createGoogleSearchTool } from "#lib/tools/google-search";
-import { createRecallTool } from "#lib/tools/recall";
-import { createRememberTool } from "#lib/tools/remember";
-import { createWebSearchTool } from "#lib/tools/web-search";
-import { getTursoConfig } from "#lib/turso";
+import { buildEnabledTools } from "#lib/tools/registry";
 import type { Attachment, Message, MessageModelInfo } from "#lib/types/chat";
 import { useAgentsStore } from "#store/agents";
 import {
@@ -84,57 +70,52 @@ function compactionTailSize(messageCount: number): number {
   return Math.min(COMPACTION_TAIL_SIZE, messageCount - 1);
 }
 
-const THINKING_TO_REASONING: Record<string, "none" | "low" | "medium" | "high"> = {
-  off: "none",
-  low: "low",
-  medium: "medium",
-  high: "high",
-};
+/**
+ * Resolves the provider, model, thinking level, and system prompt a subagent
+ * inherits from the parent turn.
+ *
+ * It reads `useChatStore` at tool execution time, not when the tool was built,
+ * so a provider or model change mid-turn applies to the next spawn. The system
+ * prompt is rebuilt from live state for the same reason, and the conversation
+ * summary and history are deliberately excluded: a subagent only sees the
+ * parent system prompt plus its own task.
+ *
+ * @returns The runtime to inherit, or `null` when no provider or model is selected.
+ */
+function resolveSubagentRuntime(): SubagentRuntimeContext | null {
+  const state = useChatStore.getState();
+  const provider = state.providers.find((item) => item.id === state.selectedModel.providerId);
 
-const GEMINI_BASE_URL_MARKER = "generativelanguage.googleapis.com";
+  if (!provider || !state.selectedModel.modelId) {
+    return null;
+  }
 
-// The AI SDK's generic OpenAI-compatible layer drops Gemini's required
-// `thought_signature` on function-call turns, so multi-turn tool calls always
-// fail with a 400 on Gemini models. Disable tools for them until that's fixed
-// upstream: https://github.com/vercel/ai/issues/11590
-function isGeminiProvider(baseUrl: string): boolean {
-  return baseUrl.includes(GEMINI_BASE_URL_MARKER);
+  return {
+    providerName: provider.name,
+    baseUrl: provider.baseUrl,
+    apiKey: provider.apiKey,
+    connectionMode: provider.connectionMode,
+    modelId: state.selectedModel.modelId,
+    thinkingLevel: state.thinkingLevel,
+    systemPrompt: buildCurrentSystemPrompt() ?? "",
+  };
 }
 
-function buildEnabledTools(conversationId?: string | null): Record<string, Tool> {
-  const tools: Record<string, Tool> = {};
+/**
+ * Reads a conversation title from live store state.
+ *
+ * The approval dialog names the source conversation, so the title is resolved at
+ * attempt time rather than captured earlier: the user may have switched away
+ * from the conversation, but the request still belongs to it.
+ *
+ * @param conversationId - Conversation whose title is needed.
+ * @returns The stored title, or a neutral label when the row is gone.
+ */
+function conversationTitleFor(conversationId: string): string {
+  const state = useChatStore.getState();
+  const conversation = state.conversations.find((item) => item.id === conversationId);
 
-  if (loadFetchEnabled()) {
-    tools.fetchUrl = createFetchUrlTool();
-  }
-
-  if (loadWebSearchEnabled()) {
-    const apiKey = loadTavilyApiKey();
-    if (apiKey) {
-      tools.webSearch = createWebSearchTool(apiKey);
-    }
-  }
-
-  if (loadGoogleSearchEnabled()) {
-    tools.googleSearch = createGoogleSearchTool();
-  }
-
-  if (loadDuckDuckGoSearchEnabled()) {
-    tools.duckduckgoSearch = createDuckDuckGoSearchTool();
-  }
-
-  if (loadCreatePdfEnabled()) {
-    tools.createPdf = createPdfTool();
-  }
-
-  // Memory tools are registered only when the master switch is on and Turso
-  // storage is configured. No memory query or write happens otherwise.
-  if (loadMemoryEnabled() && getTursoConfig()) {
-    tools.remember = createRememberTool({ conversationId });
-    tools.recall = createRecallTool({ conversationId });
-  }
-
-  return tools;
+  return conversation?.title ?? "this conversation";
 }
 
 function truncate(text: string, maxLength: number): string {
@@ -452,6 +433,12 @@ export function useChat() {
       !disabledModels.has(`${selectedModel.providerId}:${selectedModel.modelId}`),
   );
 
+  /**
+   * Capability, not consent: a non-Gemini provider can delegate, but every
+   * spawn still asks the user unless the one-shot toggle was on for that turn.
+   */
+  const canUseSubagents = Boolean(activeProvider && !isGeminiProvider(activeProvider.baseUrl));
+
   const stop = useCallback(() => {
     if (conversationId) {
       abortConversationTurn(conversationId);
@@ -568,6 +555,7 @@ export function useChat() {
    * @param turnController - Per-turn abort controller; its signal drives the compaction and provider requests.
    * @param contextMessages - Messages to send for this turn.
    * @param systemPrompt - System prompt to send, when one is active.
+   * @param allowSubagents - Whether the composer's one-shot `Allow subagents` toggle was on for this turn.
    */
   const streamAssistantTurn = useCallback(
     async (
@@ -575,6 +563,7 @@ export function useChat() {
       turnController: AbortController,
       contextMessages: Message[],
       systemPrompt?: string,
+      allowSubagents = false,
     ) => {
       if (!activeProvider) {
         return;
@@ -687,8 +676,9 @@ export function useChat() {
 
       // Opencode Go requires x-opencode-session and its CORS allowlist does
       // not include that header, so always route Go through the Rust proxy.
+      // `createChatModel` applies the choice to the request itself; this flag
+      // only shapes the error toast below.
       const useProxy = shouldUseProxy(activeProvider);
-      const fetchImpl = useProxy ? proxyFetch : undefined;
 
       // Reads what the interrupted attempt streamed so it can be restored if
       // every retry also fails, instead of leaving an empty bubble.
@@ -715,6 +705,11 @@ export function useChat() {
       // retries: the calls that ran did happen, so the partial turn keeps them
       // next to its output and error bubble. Calls that never settled are marked
       // interrupted after the turn instead, so no spinner outlives its turn.
+
+      // One subagent budget per user turn, created outside the attempt loop so the
+      // per-turn cap also counts runs started by the automatic in-turn retries.
+      const subagentBudget: SubagentTurnBudget = { spawned: 0 };
+
       for (let attempt = 0; attempt <= MAX_STREAM_RETRIES; attempt++) {
         if (attempt > 0) {
           // Discard partial output from the interrupted attempt so the retry
@@ -729,19 +724,28 @@ export function useChat() {
         }
 
         try {
-          const provider = createOpenAICompatible({
-            name: activeProvider.name,
-            baseURL: activeProvider.baseUrl,
+          const model = createChatModel({
+            providerName: activeProvider.name,
+            baseUrl: activeProvider.baseUrl,
             apiKey: activeProvider.apiKey,
-            headers: buildOpencodeGoHeaders(activeProvider.baseUrl, conversationId),
-            fetch: fetchImpl,
+            connectionMode: activeProvider.connectionMode,
+            conversationId,
+            modelId: selectedModel.modelId,
           });
 
-          const model = provider(selectedModel.modelId);
           const messages = buildCoreMessages(outgoing.messages);
+
+          const conversationTitle = conversationTitleFor(conversationId);
+
           const tools = isGeminiProvider(activeProvider.baseUrl)
             ? {}
-            : buildEnabledTools(conversationId);
+            : buildEnabledTools({
+                conversationId,
+                conversationTitle,
+                allowSubagents,
+                subagentBudget,
+                resolveSubagentRuntime,
+              });
           const hasTools = Object.keys(tools).length > 0;
 
           const { stream } = streamText({
@@ -750,8 +754,7 @@ export function useChat() {
             ...(combinedSystemPrompt ? { system: combinedSystemPrompt } : {}),
             ...(hasTools ? { tools, stopWhen: stepCountIs(8) } : {}),
             abortSignal: turnController.signal,
-            reasoning:
-              thinkingLevel !== "off" ? (THINKING_TO_REASONING[thinkingLevel] ?? "medium") : "none",
+            reasoning: resolveReasoningEffort(thinkingLevel),
           });
 
           let receivedAbort = false;
@@ -980,9 +983,19 @@ export function useChat() {
    * show activity and the stop button can reach it after a conversation switch,
    * then clears it in `finally` so success, abort, error, compaction bail-out,
    * and unexpected throws all end the same way.
+   *
+   * @param conversationId - Conversation the turn belongs to.
+   * @param contextMessages - Messages to send for this turn.
+   * @param systemPrompt - System prompt to send, when one is active.
+   * @param options - Turn options; `allowSubagents` is the captured one-shot toggle value.
    */
   const streamAssistantResponse = useCallback(
-    async (conversationId: string, contextMessages: Message[], systemPrompt?: string) => {
+    async (
+      conversationId: string,
+      contextMessages: Message[],
+      systemPrompt?: string,
+      options?: { allowSubagents?: boolean },
+    ) => {
       if (!activeProvider) {
         return;
       }
@@ -990,7 +1003,13 @@ export function useChat() {
       const turnController = startConversationTurn(conversationId);
 
       try {
-        await streamAssistantTurn(conversationId, turnController, contextMessages, systemPrompt);
+        await streamAssistantTurn(
+          conversationId,
+          turnController,
+          contextMessages,
+          systemPrompt,
+          options?.allowSubagents === true,
+        );
       } finally {
         finishConversationTurn(conversationId, turnController);
       }
@@ -998,8 +1017,15 @@ export function useChat() {
     [activeProvider, streamAssistantTurn],
   );
 
+  /**
+   * Sends one user message and runs the assistant turn for it.
+   *
+   * @param content - User message text.
+   * @param attachments - Pending attachments, when any.
+   * @param options - Per-turn options; `allowSubagents` comes from the composer's one-shot toggle.
+   */
   const sendMessage = useCallback(
-    async (content: string, attachments?: Attachment[]) => {
+    async (content: string, attachments?: Attachment[], options?: { allowSubagents?: boolean }) => {
       if (!activeProvider || isCompacting) {
         return;
       }
@@ -1075,6 +1101,7 @@ export function useChat() {
         currentConversation.id,
         [...currentConversation.messages, userMessage],
         activePrompt,
+        { allowSubagents: options?.allowSubagents === true },
       );
 
       // One-shot: deactivate skill/agent after response completes
@@ -1193,6 +1220,7 @@ export function useChat() {
     isOffline,
     isCompacting,
     canSend,
+    canUseSubagents,
     sendMessage,
     stop,
     retry,

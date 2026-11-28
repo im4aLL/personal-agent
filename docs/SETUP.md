@@ -112,9 +112,9 @@ Examples:
 
 ## Web Search Setup
 
-Each tool below is off by default and toggled independently in Settings > Web Search.
+Each tool below is off by default and toggled independently in Settings > Tool.
 
-1. **Web search** - Get a free API key from [Tavily](https://app.tavily.com/home), paste it into Settings > Web Search, click "Save", then enable the "Web search" switch.
+1. **Web search** - Get a free API key from [Tavily](https://app.tavily.com/home), paste it into Settings > Tool, click "Save", then enable the "Web search" switch.
 2. **URL fetching** - Enable the "URL fetching" switch to let the agent read the content of a URL it's given.
 3. **Google / DuckDuckGo search window** - Enable either switch to let the agent open a dedicated search window. You perform the search yourself (so logins/captchas aren't a problem) and click "Done - send results" when finished; the results are then handed back to the model.
 

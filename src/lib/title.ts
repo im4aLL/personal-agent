@@ -1,35 +1,35 @@
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { generateText } from "ai";
-import type { Message } from "#lib/types/chat";
-import type { ProviderInfo } from "#store/chat";
-import { proxyFetch } from "./ai";
-import { buildOpencodeGoHeaders, shouldUseProxy } from "./providers";
+import type { Message, ProviderInfo } from "#lib/types/chat";
+import { createChatModel } from "./chat-model";
 
 const TITLE_PROMPT = `Summarize the user's first message into a very short, concise chat title (3-5 words). Respond with only the title text. Do not use quotes, punctuation, or explanations.`;
 
 const SUMMARY_PROMPT = `Summarize this conversation so far. Preserve names, decisions, and unresolved questions. Be concise but keep concrete details a later reply might depend on.`;
 
-function resolveFetchImpl(provider: ProviderInfo) {
-  return shouldUseProxy(provider) ? proxyFetch : undefined;
-}
-
+/**
+ * One LLM call, the sibling of `generateConversationSummary`, that turns
+ * `firstUserMessage` into a short chat title on `provider` / `modelId` through
+ * the shared `createChatModel` construction.
+ *
+ * It strips surrounding quotes and a trailing sentence punctuation from the
+ * reply and throws when the result is empty, so the caller can keep the existing
+ * title instead of persisting a blank one. `conversationId` only scopes the
+ * Opencode Go session header.
+ */
 export async function generateConversationTitle(
   firstUserMessage: string,
   provider: ProviderInfo,
   modelId: string,
   conversationId: string,
 ): Promise<string> {
-  const fetchImpl = resolveFetchImpl(provider);
-
-  const aiProvider = createOpenAICompatible({
-    name: provider.name,
-    baseURL: provider.baseUrl,
+  const model = createChatModel({
+    providerName: provider.name,
+    baseUrl: provider.baseUrl,
     apiKey: provider.apiKey,
-    headers: buildOpencodeGoHeaders(provider.baseUrl, conversationId),
-    fetch: fetchImpl,
+    connectionMode: provider.connectionMode,
+    conversationId,
+    modelId,
   });
-
-  const model = aiProvider(modelId);
 
   const { text } = await generateText({
     model,
@@ -63,17 +63,14 @@ export async function generateConversationSummary(
   abortSignal: AbortSignal | undefined,
   conversationId: string,
 ): Promise<string> {
-  const fetchImpl = resolveFetchImpl(provider);
-
-  const aiProvider = createOpenAICompatible({
-    name: provider.name,
-    baseURL: provider.baseUrl,
+  const model = createChatModel({
+    providerName: provider.name,
+    baseUrl: provider.baseUrl,
     apiKey: provider.apiKey,
-    headers: buildOpencodeGoHeaders(provider.baseUrl, conversationId),
-    fetch: fetchImpl,
+    connectionMode: provider.connectionMode,
+    conversationId,
+    modelId,
   });
-
-  const model = aiProvider(modelId);
 
   const conversationText = messages
     .filter((message) => message.role === "user" || message.role === "assistant")
