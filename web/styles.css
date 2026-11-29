@@ -535,6 +535,7 @@ section[id] {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  padding-right: 2px;
 }
 
 .hero__subtitle {
@@ -2175,34 +2176,9 @@ section[id] {
 .preview__bar {
   display: flex;
   align-items: center;
-  gap: 14px;
   min-height: 50px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
-}
-
-.preview__dots {
-  display: flex;
-  gap: 6px;
-  flex: none;
-}
-
-.preview__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.preview__dot--red {
-  background: #ff5f57;
-}
-
-.preview__dot--yellow {
-  background: #febc2e;
-}
-
-.preview__dot--green {
-  background: #28c840;
 }
 
 .preview__tabs {
@@ -2250,17 +2226,9 @@ section[id] {
   background: var(--accent);
 }
 
-.preview__title {
-  width: 104px;
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-3);
-  text-align: right;
-}
-
 .preview__panels {
   background: var(--bg);
+  padding: 30px;
 }
 
 .preview__panel {
@@ -2271,12 +2239,57 @@ section[id] {
 .preview__panel img {
   width: 100%;
   height: auto;
+  border-radius: var(--radius-md);
 }
 
 @keyframes fade-in {
   from {
     opacity: 0;
   }
+}
+
+/* Every screen ------------------------------------------------------------ */
+
+.screens {
+  --text: #f4f4f5;
+  --text-2: #a6a6b0;
+  --text-3: #85858f;
+  --border: rgba(255, 255, 255, 0.09);
+  --accent: #a7aaf7;
+  padding-block: clamp(56px, 6vw, 88px);
+  background: #050507;
+  color: var(--text);
+}
+
+.screens__head {
+  margin-bottom: clamp(28px, 3.5vw, 44px);
+}
+
+.screens__stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 28px);
+  isolation: isolate;
+}
+
+.screens__laptop,
+.screens__phone {
+  mix-blend-mode: normal;
+}
+
+.screens__laptop {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 980px;
+  height: auto;
+}
+
+.screens__phone {
+  flex: 0 0 auto;
+  width: clamp(110px, 14vw, 170px);
+  height: auto;
+  margin-left: clamp(-96px, -6vw, -48px);
 }
 
 /* Sync -------------------------------------------------------------------- */
@@ -2903,8 +2916,9 @@ section[id] {
     margin-top: 8px;
   }
 
-  .preview__title {
-    display: none;
+  .preview__bar {
+    gap: 10px;
+    padding-inline: 10px;
   }
 
   .preview__tabs {
@@ -2916,9 +2930,21 @@ section[id] {
     min-height: 44px;
   }
 
-  .preview__bar {
-    gap: 10px;
-    padding-inline: 10px;
+  .screens__stage {
+    position: relative;
+    display: block;
+    padding-top: 38px;
+  }
+
+  .screens__laptop {
+    width: 100%;
+  }
+
+  .screens__phone {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: min(28%, 170px);
   }
 
   .platform__action {
@@ -2984,18 +3010,13 @@ section[id] {
     font-size: clamp(1.8rem, 8vw, 2.3rem);
   }
 
+  .preview__panels {
+    padding: 10px;
+  }
+
   .preview__tab {
     padding: 6px 9px;
     font-size: 11px;
-  }
-
-  .preview__dots {
-    gap: 5px;
-  }
-
-  .preview__dot {
-    width: 8px;
-    height: 8px;
   }
 
   .release__version {

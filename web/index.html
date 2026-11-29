@@ -6,7 +6,7 @@
     <title>Personal Agent - A local-first desktop AI workspace</title>
     <meta
       name="description"
-      content="Personal Agent brings your conversations, AI providers, custom agents, and skills into one local-first desktop app for macOS, Windows, and Linux."
+      content="Personal Agent brings your conversations, AI providers, custom agents, and skills into one local-first app for macOS, Windows, Linux, and Android."
     />
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
@@ -41,7 +41,7 @@
       href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=1.14.0" />
+    <link rel="stylesheet" href="styles.css?v=1.15.0" />
     <script>
       (function () {
         try {
@@ -55,7 +55,7 @@
         document.documentElement.classList.add("m-enter");
       })();
     </script>
-    <script src="main.js?v=1.14.0" defer></script>
+    <script src="main.js?v=1.15.0" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -223,7 +223,7 @@
             </a>
           </div>
           <p class="hero__note enter" style="--d: 280ms">
-            Free for macOS, Windows, and Linux. MIT licensed.
+            Free for macOS, Windows, Linux, and Android. MIT licensed.
           </p>
           <div class="hero__stage enter" style="--d: 340ms">
             <div class="mockup" data-ui aria-hidden="true">
@@ -782,18 +782,13 @@
               <h2 class="section-head__title">The app, screen by screen</h2>
             </div>
             <p class="section-head__lead">
-              Real screens, not renders: the chat, the agent editor, provider settings, and the
-              remote database setup.
+              Real screens, not renders: chat, agents, providers, tools, preferences, and the
+              remote database setup, shown in the theme you are reading.
             </p>
           </header>
 
           <div class="preview__frame">
             <div class="preview__bar">
-              <div class="preview__dots" aria-hidden="true">
-                <span class="preview__dot preview__dot--red"></span>
-                <span class="preview__dot preview__dot--yellow"></span>
-                <span class="preview__dot preview__dot--green"></span>
-              </div>
               <div class="preview__tabs" role="tablist" aria-label="App screens">
                 <button
                   class="preview__tab"
@@ -819,14 +814,36 @@
                 </button>
                 <button
                   class="preview__tab"
-                  id="tab-settings"
+                  id="tab-providers"
                   type="button"
                   role="tab"
                   aria-selected="false"
-                  aria-controls="panel-settings"
+                  aria-controls="panel-providers"
                   tabindex="-1"
                 >
                   Providers
+                </button>
+                <button
+                  class="preview__tab"
+                  id="tab-tools"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="panel-tools"
+                  tabindex="-1"
+                >
+                  Tools
+                </button>
+                <button
+                  class="preview__tab"
+                  id="tab-preferences"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="panel-preferences"
+                  tabindex="-1"
+                >
+                  Preferences
                 </button>
                 <button
                   class="preview__tab"
@@ -837,10 +854,9 @@
                   aria-controls="panel-remote"
                   tabindex="-1"
                 >
-                  Remote database
+                  Data
                 </button>
               </div>
-              <span class="preview__title" aria-hidden="true">personal-agent</span>
             </div>
             <div class="preview__panels">
               <figure
@@ -851,12 +867,17 @@
                 tabindex="0"
               >
                 <img
-                  src="assets/screenshot-chat.webp"
-                  srcset="assets/screenshot-chat-760.webp 760w, assets/screenshot-chat-1400.webp 1400w, assets/screenshot-chat.webp 2200w"
+                  data-shot
+                  data-shot-dark="assets/screenshot-chat-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-chat-dark-760.webp 760w, assets/screenshot-chat-dark-1400.webp 1400w, assets/screenshot-chat-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-chat-light.webp"
+                  data-shot-light-srcset="assets/screenshot-chat-light-760.webp 760w, assets/screenshot-chat-light-1400.webp 1400w, assets/screenshot-chat-light.webp 2200w"
+                  src="assets/screenshot-chat-dark.webp"
+                  srcset="assets/screenshot-chat-dark-760.webp 760w, assets/screenshot-chat-dark-1400.webp 1400w, assets/screenshot-chat-dark.webp 2200w"
                   sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
                   width="2200"
-                  height="1364"
-                  alt="Chat interface with a conversation sidebar, pinned and tagged chats, and a message input"
+                  height="1307"
+                  alt="Chat with a conversation sidebar, a code answer, and a token usage panel"
                   loading="lazy"
                   decoding="async"
                 />
@@ -870,31 +891,89 @@
                 hidden
               >
                 <img
-                  src="assets/screenshot-agents.webp"
-                  srcset="assets/screenshot-agents-760.webp 760w, assets/screenshot-agents-1400.webp 1400w, assets/screenshot-agents.webp 2200w"
+                  data-shot
+                  data-shot-dark="assets/screenshot-agents-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-agents-dark-760.webp 760w, assets/screenshot-agents-dark-1400.webp 1400w, assets/screenshot-agents-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-agents-light.webp"
+                  data-shot-light-srcset="assets/screenshot-agents-light-760.webp 760w, assets/screenshot-agents-light-1400.webp 1400w, assets/screenshot-agents-light.webp 2200w"
+                  src="assets/screenshot-agents-dark.webp"
+                  srcset="assets/screenshot-agents-dark-760.webp 760w, assets/screenshot-agents-dark-1400.webp 1400w, assets/screenshot-agents-dark.webp 2200w"
                   sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
                   width="2200"
-                  height="1364"
-                  alt="Custom agent editor combining instructions and skills into a named profile"
+                  height="1307"
+                  alt="Agent settings listing custom agents and their system prompts"
                   loading="lazy"
                   decoding="async"
                 />
               </figure>
               <figure
                 class="preview__panel"
-                id="panel-settings"
+                id="panel-providers"
                 role="tabpanel"
-                aria-labelledby="tab-settings"
+                aria-labelledby="tab-providers"
                 tabindex="0"
                 hidden
               >
                 <img
-                  src="assets/screenshot-settings.webp"
-                  srcset="assets/screenshot-settings-760.webp 760w, assets/screenshot-settings-1400.webp 1400w, assets/screenshot-settings.webp 2200w"
+                  data-shot
+                  data-shot-dark="assets/screenshot-providers-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-providers-dark-760.webp 760w, assets/screenshot-providers-dark-1400.webp 1400w, assets/screenshot-providers-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-providers-light.webp"
+                  data-shot-light-srcset="assets/screenshot-providers-light-760.webp 760w, assets/screenshot-providers-light-1400.webp 1400w, assets/screenshot-providers-light.webp 2200w"
+                  src="assets/screenshot-providers-dark.webp"
+                  srcset="assets/screenshot-providers-dark-760.webp 760w, assets/screenshot-providers-dark-1400.webp 1400w, assets/screenshot-providers-dark.webp 2200w"
                   sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
                   width="2200"
-                  height="1364"
-                  alt="Provider and agent settings with connection testing and model discovery"
+                  height="1307"
+                  alt="Provider settings listing OpenAI-compatible endpoints and their sync state"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <figure
+                class="preview__panel"
+                id="panel-tools"
+                role="tabpanel"
+                aria-labelledby="tab-tools"
+                tabindex="0"
+                hidden
+              >
+                <img
+                  data-shot
+                  data-shot-dark="assets/screenshot-tools-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-tools-dark-760.webp 760w, assets/screenshot-tools-dark-1400.webp 1400w, assets/screenshot-tools-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-tools-light.webp"
+                  data-shot-light-srcset="assets/screenshot-tools-light-760.webp 760w, assets/screenshot-tools-light-1400.webp 1400w, assets/screenshot-tools-light.webp 2200w"
+                  src="assets/screenshot-tools-dark.webp"
+                  srcset="assets/screenshot-tools-dark-760.webp 760w, assets/screenshot-tools-dark-1400.webp 1400w, assets/screenshot-tools-dark.webp 2200w"
+                  sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
+                  width="2200"
+                  height="1307"
+                  alt="Tool settings with web search, URL fetching, and PDF creation switches"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <figure
+                class="preview__panel"
+                id="panel-preferences"
+                role="tabpanel"
+                aria-labelledby="tab-preferences"
+                tabindex="0"
+                hidden
+              >
+                <img
+                  data-shot
+                  data-shot-dark="assets/screenshot-preferences-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-preferences-dark-760.webp 760w, assets/screenshot-preferences-dark-1400.webp 1400w, assets/screenshot-preferences-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-preferences-light.webp"
+                  data-shot-light-srcset="assets/screenshot-preferences-light-760.webp 760w, assets/screenshot-preferences-light-1400.webp 1400w, assets/screenshot-preferences-light.webp 2200w"
+                  src="assets/screenshot-preferences-dark.webp"
+                  srcset="assets/screenshot-preferences-dark-760.webp 760w, assets/screenshot-preferences-dark-1400.webp 1400w, assets/screenshot-preferences-dark.webp 2200w"
+                  sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
+                  width="2200"
+                  height="1307"
+                  alt="Preferences with memory controls and the list of stored memories"
                   loading="lazy"
                   decoding="async"
                 />
@@ -908,12 +987,17 @@
                 hidden
               >
                 <img
-                  src="assets/screenshot-remote-db.webp"
-                  srcset="assets/screenshot-remote-db-760.webp 760w, assets/screenshot-remote-db-1400.webp 1400w, assets/screenshot-remote-db.webp 2200w"
+                  data-shot
+                  data-shot-dark="assets/screenshot-remote-db-dark.webp"
+                  data-shot-dark-srcset="assets/screenshot-remote-db-dark-760.webp 760w, assets/screenshot-remote-db-dark-1400.webp 1400w, assets/screenshot-remote-db-dark.webp 2200w"
+                  data-shot-light="assets/screenshot-remote-db-light.webp"
+                  data-shot-light-srcset="assets/screenshot-remote-db-light-760.webp 760w, assets/screenshot-remote-db-light-1400.webp 1400w, assets/screenshot-remote-db-light.webp 2200w"
+                  src="assets/screenshot-remote-db-dark.webp"
+                  srcset="assets/screenshot-remote-db-dark-760.webp 760w, assets/screenshot-remote-db-dark-1400.webp 1400w, assets/screenshot-remote-db-dark.webp 2200w"
                   sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 1160px"
                   width="2200"
-                  height="1364"
-                  alt="Remote database configuration for cross-device sync"
+                  height="1307"
+                  alt="Data settings with a connected Turso database and provider sync"
                   loading="lazy"
                   decoding="async"
                 />
@@ -923,11 +1007,52 @@
         </div>
       </section>
 
+      <section class="section screens" id="screens">
+        <div class="container">
+          <header class="section-head screens__head">
+            <div class="section-head__main">
+              <p class="eyebrow"><span class="eyebrow__num">05</span> Every screen</p>
+              <h2 class="section-head__title">The same workspace, sized for the screen</h2>
+            </div>
+            <p class="section-head__lead">
+              On a laptop the sidebar, the thread, and the composer share one frame. The Android
+              app folds the sidebar away, gives the conversation the full width, and keeps the
+              composer in reach.
+            </p>
+          </header>
+
+          <div class="screens__stage">
+            <img
+              class="screens__laptop"
+              src="assets/laptop.webp"
+              srcset="assets/laptop-900.webp 900w, assets/laptop.webp 1600w"
+              sizes="(max-width: 520px) calc(100vw - 32px), (max-width: 1200px) calc(100vw - 48px), 980px"
+              width="1600"
+              height="932"
+              alt="Personal Agent chat open on a laptop"
+              loading="lazy"
+              decoding="async"
+            />
+            <img
+              class="screens__phone"
+              src="assets/mobile.webp"
+              srcset="assets/mobile-380.webp 380w, assets/mobile.webp 700w"
+              sizes="(max-width: 760px) 30vw, 170px"
+              width="700"
+              height="1503"
+              alt="Personal Agent chat on a phone with the sidebar collapsed"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        </div>
+      </section>
+
       <section class="section sync" id="data">
         <div class="container">
           <header class="section-head">
             <div class="section-head__main">
-              <p class="eyebrow"><span class="eyebrow__num">05</span> Your data</p>
+              <p class="eyebrow"><span class="eyebrow__num">06</span> Your data</p>
               <h2 class="section-head__title">One database, every laptop</h2>
             </div>
             <p class="section-head__lead">
@@ -998,11 +1123,11 @@
         <div class="container">
           <header class="section-head">
             <div class="section-head__main">
-              <p class="eyebrow"><span class="eyebrow__num">06</span> Download</p>
+              <p class="eyebrow"><span class="eyebrow__num">07</span> Download</p>
               <h2 class="section-head__title">Run it where your work lives</h2>
             </div>
             <p class="section-head__lead">
-              Native builds for macOS, Windows, and Linux, published on GitHub Releases.
+              Native builds for macOS, Windows, Linux, and Android, published on GitHub Releases.
             </p>
           </header>
 
@@ -1081,6 +1206,23 @@
                     <span>.AppImage, .deb, .rpm, .pkg.tar.zst</span>
                   </span>
                   <span class="platform__action">Get the Linux build</span>
+                  <svg class="icon platform__arrow" aria-hidden="true">
+                    <use href="#i-arrow-right"></use>
+                  </svg>
+                </a>
+              </li>
+              <li>
+                <a
+                  class="platform"
+                  href="https://github.com/im4aLL/personal-agent/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span class="platform__meta">
+                    <strong>Android</strong>
+                    <span>.apk - phones and tablets</span>
+                  </span>
+                  <span class="platform__action">Get the Android build</span>
                   <svg class="icon platform__arrow" aria-hidden="true">
                     <use href="#i-arrow-right"></use>
                   </svg>

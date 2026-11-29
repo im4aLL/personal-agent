@@ -9,6 +9,7 @@ const nav = document.querySelector("[data-nav]");
 const header = document.querySelector("[data-header]");
 const typed = document.querySelector("[data-typed-text]");
 const year = document.querySelector("[data-year]");
+const themeShots = [...document.querySelectorAll("[data-shot]")];
 
 const pageRegions = [document.querySelector("main"), document.querySelector("footer")];
 const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -41,6 +42,27 @@ function storeTheme(theme) {
 }
 
 /**
+ * Points every theme-aware screenshot at the file for the active theme.
+ * @param {string} theme Either "dark" or "light".
+ */
+function syncThemeShots(theme) {
+  const key = theme === "light" ? "Light" : "Dark";
+
+  for (const shot of themeShots) {
+    const src = shot.dataset[`shot${key}`];
+    const srcset = shot.dataset[`shot${key}Srcset`];
+
+    if (src) {
+      shot.setAttribute("src", src);
+    }
+
+    if (srcset) {
+      shot.setAttribute("srcset", srcset);
+    }
+  }
+}
+
+/**
  * Applies a theme and keeps the toggle label and theme-colour meta in sync.
  * @param {string} theme Either "dark" or "light".
  */
@@ -48,6 +70,7 @@ function applyTheme(theme) {
   const isLight = theme === "light";
 
   root.dataset.theme = isLight ? "light" : "dark";
+  syncThemeShots(isLight ? "light" : "dark");
 
   if (themeToggle) {
     themeToggle.setAttribute("aria-pressed", String(isLight));

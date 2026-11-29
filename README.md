@@ -13,45 +13,11 @@ Multiple AI subscriptions and local models normally mean scattered history and i
 
 ## Screenshots
 
-![Chat interface](screenshots/chat.png)
-
-![Custom agent editor](screenshots/custom-agent.png)
-
-![Provider and agent settings](screenshots/settings.png)
-
-![Turso database configuration](screenshots/remote-db.png)
+Browse the [screenshots folder](https://github.com/im4aLL/personal-agent/tree/main/screenshots) for previews of the chat interface, custom agents, settings, and database configuration.
 
 ## Installation
 
-Download the latest release from [GitHub](https://github.com/im4aLL/personal-agent/releases) or the [website](https://personal-agent.habibhadi.com/): `.dmg` for macOS, `.msi` for Windows, and `.AppImage`, `.deb`, `.rpm`, or Arch `.pkg.tar.zst` for Linux.
-
-```sh
-# AppImage (any distro, no install)
-chmod +x "Personal Agent_x.y.z_amd64.AppImage"
-./"Personal Agent_x.y.z_amd64.AppImage"
-
-# Debian / Ubuntu
-sudo apt install ./Personal\ Agent_x.y.z_amd64.deb
-
-# Fedora / RHEL / openSUSE
-sudo dnf install ./Personal\ Agent-x.y.z-1.x86_64.rpm
-
-# Arch Linux
-sudo pacman -U personal-agent-x.y.z-1-x86_64.pkg.tar.zst
-```
-
-No official AUR package is published; see [AUR.md](AUR.md) to build one.
-
-### Build from source
-
-Requires Node.js 20+, Rust, and Tauri v2 system dependencies.
-
-```bash
-git clone https://github.com/im4aLL/personal-agent.git
-cd personal-agent
-npm install
-npm run tauri build # or: npm run tauri dev
-```
+Download the latest release from [GitHub Releases](https://github.com/im4aLL/personal-agent/releases/latest): `.dmg` for macOS, `.msi` for Windows, and `.AppImage`, `.deb`, `.rpm`, or Arch `.pkg.tar.zst` for Linux.
 
 ## Features
 
