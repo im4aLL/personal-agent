@@ -3,6 +3,7 @@
 import {
   AlertCircleIcon,
   BotIcon,
+  CheckIcon,
   CopyIcon,
   DownloadIcon,
   FileTextIcon,
@@ -14,7 +15,7 @@ import {
   UserIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useShowMessageIcons } from "#components/show-message-icons-provider";
 import { Button } from "#components/ui/button";
@@ -24,10 +25,48 @@ import { downloadString } from "#lib/download";
 import type { Message } from "#lib/types/chat";
 import { cn } from "#lib/utils";
 import { useChatStore } from "#store/chat";
+import { ImageLightbox } from "./image-lightbox";
 import { Markdown } from "./markdown";
 import { AssistantMessageAttachments } from "./message-attachments";
 import { ThinkingBlock } from "./thinking-block";
 import { ToolActivity } from "./tool-activity";
+
+/**
+ * Formats a message timestamp concisely for display (time only for today, short date and time otherwise).
+ *
+ * @param timestamp - Message creation date.
+ */
+function formatMessageTime(timestamp: Date): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  if (isToday) {
+    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Formats a message timestamp in full for tooltip display.
+ *
+ * @param timestamp - Message creation date.
+ */
+function formatFullTimestamp(timestamp: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(new Date(timestamp));
+}
 
 interface MessageBubbleProps {
   message: Message;
@@ -62,27 +101,35 @@ export function MessageBubble({
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
-  const lastSelectedRef = useRef("");
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function handleCopy(text?: string) {
-    const toCopy = text ?? message.content;
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  /** Copies the message content to the clipboard and briefly flips the icon to a checkmark. */
+  async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(toCopy);
+      await navigator.clipboard.writeText(message.content);
       setCopied(true);
       toast.success("Copied to clipboard");
-      setTimeout(() => setCopied(false), 2000);
+
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+
+      copyTimeoutRef.current = setTimeout(() => {
+        setCopied(false);
+        copyTimeoutRef.current = null;
+      }, 2000);
     } catch {
       toast.error("Failed to copy");
     }
-  }
-
-  function handleTextSelection() {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed) return;
-    const selectedText = selection.toString().trim();
-    if (!selectedText || selectedText === lastSelectedRef.current) return;
-    lastSelectedRef.current = selectedText;
-    handleCopy(selectedText);
   }
 
   function handleEditStart() {
@@ -169,13 +216,6 @@ export function MessageBubble({
                   : "bg-secondary text-secondary-foreground rounded-bl-sm",
                 isError && "border border-destructive/50 bg-destructive/10",
               )}
-              onMouseUp={handleTextSelection}
-              onKeyUp={(event) => {
-                // Ctrl+C / Cmd+C also counts as selection-then-copy
-                if ((event.ctrlKey || event.metaKey) && event.key === "c") {
-                  handleTextSelection();
-                }
-              }}
             >
               {isError && (
                 <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-destructive">
@@ -199,11 +239,23 @@ export function MessageBubble({
                       className="flex items-center gap-2 rounded-md bg-black/10 dark:bg-white/10 p-2 text-xs"
                     >
                       {attachment.type.startsWith("image/") && attachment.data ? (
-                        <img
-                          src={attachment.data}
-                          alt={attachment.name}
-                          className="size-8 rounded object-cover"
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewImage({
+                              src: attachment.data as string,
+                              alt: attachment.name,
+                            })
+                          }
+                          aria-label={`Preview ${attachment.name}`}
+                          className="shrink-0 cursor-zoom-in rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <img
+                            src={attachment.data}
+                            alt={attachment.name}
+                            className="size-8 rounded object-cover"
+                          />
+                        </button>
                       ) : (
                         <div className="flex size-8 items-center justify-center rounded bg-black/20 dark:bg-white/20">
                           {attachment.type.startsWith("image/") ? (
@@ -241,7 +293,15 @@ export function MessageBubble({
               </p>
             )}
 
-            {message.editedAt && <span className="text-xs text-muted-foreground">Edited</span>}
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
+              <time
+                dateTime={new Date(message.createdAt).toISOString()}
+                title={formatFullTimestamp(message.createdAt)}
+              >
+                {formatMessageTime(message.createdAt)}
+              </time>
+              {message.editedAt && <span>Edited</span>}
+            </div>
 
             <div
               className={cn(
@@ -275,9 +335,13 @@ export function MessageBubble({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={copied ? "Copied" : "Copy message"}
-                    onClick={() => handleCopy()}
+                    onClick={() => void handleCopy()}
                   >
-                    <CopyIcon className="size-3" />
+                    {copied ? (
+                      <CheckIcon className="size-3 text-emerald-500" />
+                    ) : (
+                      <CopyIcon className="size-3" />
+                    )}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>{copied ? "Copied" : "Copy"}</TooltipContent>
@@ -357,6 +421,19 @@ export function MessageBubble({
         <div className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground dark:bg-secondary-foreground/15 dark:text-secondary-foreground">
           <UserIcon className="size-4" />
         </div>
+      )}
+
+      {previewImage && (
+        <ImageLightbox
+          src={previewImage.src}
+          alt={previewImage.alt}
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPreviewImage(null);
+            }
+          }}
+        />
       )}
     </div>
   );

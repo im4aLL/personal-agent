@@ -64,6 +64,42 @@ import { QueuedMessages } from "./queued-messages";
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PDF_MIME_TYPE = "application/pdf";
+const ACCEPTED_EXTENSIONS = [
+  ".pdf",
+  ".txt",
+  ".csv",
+  ".json",
+  ".xml",
+  ".html",
+  ".css",
+  ".js",
+  ".ts",
+  ".tsx",
+  ".jsx",
+  ".md",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".ini",
+  ".cfg",
+  ".log",
+  ".env",
+];
+const ACCEPTED_FILE_TYPES = ["image/*", PDF_MIME_TYPE, ...ACCEPTED_EXTENSIONS].join(",");
+
+/** Checks whether a file matches the supported image, PDF, or text attachment types. */
+function isSupportedFile(file: File): boolean {
+  if (
+    IMAGE_MIME_TYPES.includes(file.type) ||
+    file.type === PDF_MIME_TYPE ||
+    file.type.startsWith("text/")
+  ) {
+    return true;
+  }
+
+  const lowerName = file.name.toLowerCase();
+  return ACCEPTED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+}
 
 function createAttachmentId(): string {
   return `att-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -663,6 +699,8 @@ export function MessageInput() {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [slashOpen, setSlashOpen] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragCounterRef = useRef(0);
   const {
     sendMessage,
     stop,
@@ -878,6 +916,7 @@ export function MessageInput() {
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (event.defaultPrevented) return;
 
       // One Escape performs one action: a key press inside a dialog, popover,
       // combobox popup, or sheet dismisses that surface and must not also stop the
@@ -934,13 +973,22 @@ export function MessageInput() {
     fileInputRef.current?.click();
   }
 
-  async function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
+  /** Validates and converts selected or dropped files into chat attachments. */
+  async function processFiles(files: FileList | File[]): Promise<void> {
+    if (files.length === 0) {
+      return;
+    }
 
     const newAttachments: Attachment[] = [];
 
-    for (const file of files) {
+    for (const file of Array.from(files)) {
+      if (!isSupportedFile(file)) {
+        toast.error(`Unsupported file type: ${file.name}`, {
+          description: "Supported: images, PDF, and common text/code files.",
+        });
+        continue;
+      }
+
       if (file.size > MAX_FILE_SIZE) {
         toast.error(`File too large: ${file.name}`, {
           description: `Maximum file size is ${formatFileSize(MAX_FILE_SIZE)}.`,
@@ -960,9 +1008,75 @@ export function MessageInput() {
     if (newAttachments.length > 0) {
       setAttachments((prev) => [...prev, ...newAttachments]);
     }
+  }
+
+  /** Handles files chosen via the hidden file picker input. */
+  async function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files;
+
+    if (!files || files.length === 0) {
+      return;
+    }
+
+    await processFiles(files);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  }
+
+  /** Checks whether a drag event carries files. */
+  function hasDraggedFiles(event: React.DragEvent<HTMLElement>): boolean {
+    return Array.from(event.dataTransfer.types).includes("Files");
+  }
+
+  /** Activates the composer dropzone highlight when dragging files into the area. */
+  function handleDragEnter(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  }
+
+  /** Keeps the dropzone active while files are dragged over the composer. */
+  function handleDragOver(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  /** Clears the dropzone highlight once the dragged files leave the composer. */
+  function handleDragLeave(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  }
+
+  /** Processes files dropped onto the composer through the shared attachment path. */
+  function handleDrop(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+
+    if (event.dataTransfer.files.length > 0) {
+      void processFiles(event.dataTransfer.files);
     }
   }
 
@@ -1022,12 +1136,26 @@ export function MessageInput() {
           onClear={clearQueue}
         />
       </div>
-      <div
+      <section
+        aria-label="Message composer"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col rounded-2xl border bg-background p-2 dark:bg-transparent",
+          "relative flex flex-col rounded-2xl border bg-background p-2 transition-colors dark:bg-transparent",
           fixedWidth && "max-w-[896px] mx-auto",
+          isDragging && "border-primary bg-primary/5 ring-2 ring-primary/30 dark:bg-primary/10",
         )}
       >
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-background/80 backdrop-blur-[1px]">
+            <div className="flex items-center gap-2 rounded-full border border-primary/40 bg-background px-4 py-1.5 text-sm font-medium text-primary shadow-sm">
+              <PaperclipIcon className="size-4" />
+              Drop files to attach
+            </div>
+          </div>
+        )}
         {hasActiveItems && (
           <div className="flex flex-wrap gap-1.5 px-4 pb-3">
             {activeSkillName && (
@@ -1158,7 +1286,7 @@ export function MessageInput() {
             multiple
             className="hidden"
             onChange={handleFilesSelected}
-            accept="image/*,.pdf,application/pdf,.txt,.csv,.json,.xml,.html,.css,.js,.ts,.tsx,.jsx,.md,.yaml,.yml,.toml,.ini,.cfg,.log,.env"
+            accept={ACCEPTED_FILE_TYPES}
           />
           <Button
             type="button"
@@ -1215,7 +1343,7 @@ export function MessageInput() {
             </div>
           )}
         </div>
-      </div>
+      </section>
       <SlashCommandAutocomplete
         open={slashOpen && showSlashAutocomplete && slashItems.length > 0}
         onOpenChange={setSlashOpen}

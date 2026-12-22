@@ -1,36 +1,26 @@
 "use client";
 
-import { DownloadIcon, GitForkIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { DownloadIcon, GitForkIcon, MoreHorizontalIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "#components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#components/ui/dropdown-menu";
+import { Input } from "#components/ui/input";
 import { SidebarTrigger } from "#components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
+import type { ChatHeaderProps } from "./chat-header.types";
 import { SessionUsageMeter } from "./session-usage-meter";
 import { TagEditor } from "./tag-editor";
 
-interface ChatHeaderProps {
-  title: string;
-  pinned: boolean;
-  tags: string[];
-  existingTags: string[];
-  onTagsChange: (tags: string[]) => void;
-  onTogglePin: () => void;
-  /** Creates a fork of the whole conversation. */
-  onFork: () => void;
-  /** Disables the fork button while the conversation has nothing to copy or is busy. */
-  forkDisabled?: boolean;
-  /** Saves the whole conversation as a Markdown file through the native save dialog. */
-  onExport: () => void;
-  /**
-   * Disables the export button while an export is in flight, or the conversation
-   * is busy, loading, or empty.
-   */
-  exportDisabled?: boolean;
-  /** Selected conversation, whose latest turn the usage meter describes. */
-  conversationId: string;
-  /** Id of that conversation's last assistant message, or `null` when it has none. */
-  lastTurnMessageId: string | null;
-}
-
+/**
+ * Renders the active chat header with inline title editing and responsive action controls.
+ *
+ * @param props - Conversation metadata, action callbacks, and usage meter identifiers.
+ */
 export function ChatHeader({
   title,
   pinned,
@@ -38,6 +28,7 @@ export function ChatHeader({
   existingTags,
   onTagsChange,
   onTogglePin,
+  onRename,
   onFork,
   forkDisabled = false,
   onExport,
@@ -45,54 +36,162 @@ export function ChatHeader({
   conversationId,
   lastTurnMessageId,
 }: ChatHeaderProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isCancellingRef = useRef(false);
+
+  /** Enters inline title edit mode and selects the current title text. */
+  function startEditing(): void {
+    isCancellingRef.current = false;
+    setDraft(title);
+    setIsEditing(true);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+  }
+
+  /** Saves the edited title when non-empty and changed, then exits edit mode. */
+  function commitEditing(): void {
+    if (isCancellingRef.current) {
+      isCancellingRef.current = false;
+      setIsEditing(false);
+      return;
+    }
+
+    const trimmed = draft.trim();
+
+    if (trimmed && trimmed !== title) {
+      onRename(trimmed);
+    }
+
+    setIsEditing(false);
+  }
+
+  /** Discards the draft title and exits edit mode without saving. */
+  function cancelEditing(): void {
+    isCancellingRef.current = true;
+    setDraft(title);
+    setIsEditing(false);
+  }
+
+  /** Handles Enter (IME-safe) to save and Escape to cancel inline title editing. */
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+
+      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+        return;
+      }
+
+      commitEditing();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEditing();
+    }
+  }
+
   return (
-    <header className="flex items-center gap-2 border-b px-4 py-3">
-      <SidebarTrigger />
-      <h2 className="min-w-0 truncate text-sm font-semibold flex-1">{title}</h2>
+    <header className="flex min-w-0 items-center gap-2 border-b px-4 py-3">
+      <SidebarTrigger className="shrink-0" />
+      <div className="min-w-0 flex-1">
+        {isEditing ? (
+          <Input
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={commitEditing}
+            aria-label="Conversation title"
+            className="h-7 max-w-md px-2 text-sm font-semibold"
+          />
+        ) : (
+          <h2 className="min-w-0">
+            <button
+              type="button"
+              onClick={startEditing}
+              title="Click to rename conversation"
+              className="block max-w-full truncate rounded px-1 py-0.5 text-left text-sm font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {title}
+            </button>
+          </h2>
+        )}
+      </div>
+
       <div className="flex shrink-0 items-center gap-1">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Fork conversation"
-              onClick={onFork}
-              disabled={forkDisabled}
-            >
-              <GitForkIcon className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Fork conversation</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Export conversation as Markdown"
-              onClick={onExport}
-              disabled={exportDisabled}
-            >
-              <DownloadIcon className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Export as Markdown</TooltipContent>
-        </Tooltip>
+        <div className="hidden items-center gap-1 sm:flex">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Fork conversation"
+                onClick={onFork}
+                disabled={forkDisabled}
+              >
+                <GitForkIcon className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Fork conversation</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Export conversation as Markdown"
+                onClick={onExport}
+                disabled={exportDisabled}
+              >
+                <DownloadIcon className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Export as Markdown</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={pinned ? "Unpin conversation" : "Pin conversation"}
+                onClick={onTogglePin}
+              >
+                {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{pinned ? "Unpin" : "Pin"}</TooltipContent>
+          </Tooltip>
+        </div>
+
         <SessionUsageMeter conversationId={conversationId} lastTurnMessageId={lastTurnMessageId} />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={pinned ? "Unpin conversation" : "Pin conversation"}
-              onClick={onTogglePin}
-            >
-              {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{pinned ? "Unpin" : "Pin"}</TooltipContent>
-        </Tooltip>
         <TagEditor tags={tags} existingTags={existingTags} onTagsChange={onTagsChange} />
+
+        <div className="flex items-center sm:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-xs" aria-label="More conversation actions">
+                <MoreHorizontalIcon className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onTogglePin}>
+                {pinned ? <PinOffIcon className="size-4" /> : <PinIcon className="size-4" />}
+                {pinned ? "Unpin conversation" : "Pin conversation"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onFork} disabled={forkDisabled}>
+                <GitForkIcon className="size-4" />
+                Fork conversation
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onExport} disabled={exportDisabled}>
+                <DownloadIcon className="size-4" />
+                Export as Markdown
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </header>
   );

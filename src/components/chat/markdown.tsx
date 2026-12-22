@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "#components/ui/button";
 import { downloadImage, downloadViaProxy, sanitizeFilename } from "#lib/download";
 import { cn } from "#lib/utils";
+import { ImageLightbox } from "./image-lightbox";
 
 interface MarkdownProps {
   children: string;
@@ -67,14 +68,23 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
 const FILE_EXTENSIONS =
   /\.(pdf|zip|gz|tar|xz|7z|rar|docx?|xlsx?|pptx?|epub|mp[34]|mov|avi|mkv|wav|flac)$/i;
 
+/** Renders an inline Markdown image with click-to-preview lightbox and hover download. */
 function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
-  const handleDownload = async () => {
-    if (!src) return;
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  /** Downloads the rendered image via the native save dialog. */
+  const handleDownload = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+
+    if (!src) {
+      return;
+    }
 
     const baseName = sanitizeFilename(alt ?? "image");
 
     try {
       const saved = await downloadImage(src, baseName);
+
       if (saved) {
         toast.success("Image saved");
       }
@@ -83,10 +93,21 @@ function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
     }
   };
 
+  if (!src) {
+    return null;
+  }
+
   return (
     <span className="inline-block relative group/img my-2">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} className="max-w-full rounded-lg" />
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(true)}
+        aria-label={alt ? `Preview image: ${alt}` : "Preview image"}
+        className="block cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className="max-w-full rounded-lg" />
+      </button>
       <Button
         type="button"
         variant="ghost"
@@ -97,6 +118,7 @@ function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
       >
         <DownloadIcon className="size-3" />
       </Button>
+      <ImageLightbox src={src} alt={alt} open={previewOpen} onOpenChange={setPreviewOpen} />
     </span>
   );
 }
@@ -356,6 +378,13 @@ export function Markdown({ children, className }: MarkdownProps) {
         components={{
           pre({ children }) {
             return <>{children}</>;
+          },
+          table({ children }) {
+            return (
+              <div className="my-3 max-w-full overflow-x-auto">
+                <table className="my-0">{children}</table>
+              </div>
+            );
           },
           code: CodeComponent,
           img: ImageWithDownload,

@@ -13,7 +13,8 @@
     "windows": [
       {
         "title": "Personal Agent",
-        "maximized": true
+        "maximized": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
