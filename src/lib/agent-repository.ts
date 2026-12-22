@@ -1,5 +1,5 @@
 import type { CustomAgent, Skill, UserInstruction } from "#lib/types/chat";
-import { getTursoConfig, tursoExecute, tursoExecuteMany, tursoSelect } from "./turso";
+import { getTursoConfig, tursoExecute, tursoSelect } from "./turso";
 
 interface TursoUserInstructionRow {
   id: string;
@@ -69,12 +69,14 @@ export async function deleteUserInstruction(id: string): Promise<void> {
   await tursoExecute("DELETE FROM user_instructions WHERE id = ?", [id]);
 }
 
-export async function setActiveInstruction(id: string | null): Promise<void> {
-  if (!getTursoConfig()) return;
-
-  await tursoExecuteMany([
-    { sql: "UPDATE user_instructions SET is_active = 0", args: [] },
-    ...(id ? [{ sql: "UPDATE user_instructions SET is_active = 1 WHERE id = ?", args: [id] }] : []),
+/** Updates the active flag for a single user instruction row. */
+export async function setInstructionActive(id: string, isActive: boolean): Promise<void> {
+  if (!getTursoConfig()) {
+    return;
+  }
+  await tursoExecute("UPDATE user_instructions SET is_active = ? WHERE id = ?", [
+    isActive ? 1 : 0,
+    id,
   ]);
 }
 

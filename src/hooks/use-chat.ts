@@ -267,12 +267,12 @@ const MEMORY_SYSTEM_INSTRUCTION =
   "ask to remove everything. If forget refuses because approval is missing, tell the user to " +
   "turn on Allow agent to forget memories in Settings > Preferences and send the request again.";
 
+/** Assembles the system prompt from base instructions, memory, active instructions, skill, and agent. */
 export function systemPromptFromState(state: {
-  activeInstructionId: string | null;
   activeSkillId: string | null;
   activeAgentId: string | null;
   memoryEnabled: boolean;
-  userInstructions: Array<{ id: string; content?: string | null }>;
+  userInstructions: Array<{ id: string; isActive: boolean; content?: string | null }>;
   skills: Array<{ id: string; content?: string | null }>;
   customAgents: Array<{ id: string; content?: string | null }>;
 }): string | undefined {
@@ -282,9 +282,10 @@ export function systemPromptFromState(state: {
     parts.push(MEMORY_SYSTEM_INSTRUCTION);
   }
 
-  if (state.activeInstructionId) {
-    const instruction = state.userInstructions.find((i) => i.id === state.activeInstructionId);
-    if (instruction?.content) parts.push(instruction.content);
+  for (const instruction of state.userInstructions) {
+    if (instruction.isActive && instruction.content) {
+      parts.push(instruction.content);
+    }
   }
 
   if (state.activeSkillId) {
@@ -300,13 +301,10 @@ export function systemPromptFromState(state: {
   return parts.join("\n\n");
 }
 
-// Builds the system prompt from live store state plus the memory flag read at
-// call time, so send/regenerate/edit paths never use a stale memoized prompt
-// after Preferences changes.
+/** Builds the system prompt from live store state and the current memory setting. */
 export function buildCurrentSystemPrompt(): string | undefined {
   const agentsState = useAgentsStore.getState();
   return systemPromptFromState({
-    activeInstructionId: agentsState.activeInstructionId,
     activeSkillId: agentsState.activeSkillId,
     activeAgentId: agentsState.activeAgentId,
     memoryEnabled: loadMemoryEnabled(),
@@ -432,7 +430,6 @@ export function useChat() {
   const editMessageInStore = useChatStore((state) => state.editMessage);
 
   // Agents store
-  const activeInstructionId = useAgentsStore((s) => s.activeInstructionId);
   const activeSkillId = useAgentsStore((s) => s.activeSkillId);
   const activeAgentId = useAgentsStore((s) => s.activeAgentId);
   const userInstructions = useAgentsStore((s) => s.userInstructions);
@@ -447,7 +444,6 @@ export function useChat() {
   const systemPrompt = useMemo(
     () =>
       systemPromptFromState({
-        activeInstructionId,
         activeSkillId,
         activeAgentId,
         memoryEnabled,
@@ -455,15 +451,7 @@ export function useChat() {
         skills: agentSkills,
         customAgents: agentCustomAgents,
       }),
-    [
-      activeInstructionId,
-      activeSkillId,
-      activeAgentId,
-      memoryEnabled,
-      userInstructions,
-      agentSkills,
-      agentCustomAgents,
-    ],
+    [activeSkillId, activeAgentId, memoryEnabled, userInstructions, agentSkills, agentCustomAgents],
   );
 
   // Estimated tokens returned by recall calls in the latest completed turn.

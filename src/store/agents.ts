@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { create } from "zustand";
 import {
   deleteCustomAgent as deleteCustomAgentRemote,
@@ -11,15 +12,17 @@ import {
   saveCustomAgent,
   saveSkill,
   saveUserInstruction,
-  setActiveInstruction as setActiveInstructionRemote,
+  setInstructionActive as setInstructionActiveRemote,
 } from "#lib/agent-repository";
-import { runMigrations } from "#lib/turso-repository";
 import { getTursoConfig } from "#lib/turso";
+import { runMigrations } from "#lib/turso-repository";
 import type { CustomAgent, Skill, UserInstruction } from "#lib/types/chat";
 
 function isTursoConfigured(): boolean {
   return getTursoConfig() !== null;
 }
+
+const instructionToggleSeq = new Map<string, number>();
 
 function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -32,7 +35,6 @@ export type AgentsState = {
   customAgents: CustomAgent[];
 
   // Active selections
-  activeInstructionId: string | null;
   activeSkillId: string | null;
   activeAgentId: string | null;
 
@@ -51,7 +53,7 @@ export type AgentsState = {
     updates: Partial<Pick<UserInstruction, "name" | "content">>,
   ) => void;
   deleteInstruction: (id: string) => void;
-  setActiveInstruction: (id: string | null) => void;
+  setInstructionActive: (id: string, isActive: boolean) => void;
 
   // Skills CRUD
   createSkill: (name: string, description: string, content: string) => void;
@@ -83,7 +85,6 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   userInstructions: [],
   skills: [],
   customAgents: [],
-  activeInstructionId: null,
   activeSkillId: null,
   activeAgentId: null,
   isLoaded: false,
@@ -107,13 +108,10 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
         loadCustomAgentsRemote(),
       ]);
 
-      const activeInstruction = userInstructions.find((i) => i.isActive);
-
       set({
         userInstructions,
         skills,
         customAgents,
-        activeInstructionId: activeInstruction?.id ?? null,
         isLoaded: true,
         isLoading: false,
       });
@@ -131,7 +129,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
       id: createId("instr"),
       name,
       content,
-      isActive: false,
+      isActive: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -163,34 +161,43 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   },
 
   deleteInstruction: (id) => {
-    set((state) => {
-      const next = state.userInstructions.filter((i) => i.id !== id);
-      const nextActiveId = state.activeInstructionId === id ? null : state.activeInstructionId;
+    set((state) => ({
+      userInstructions: state.userInstructions.filter((i) => i.id !== id),
+    }));
 
-      if (isTursoConfigured()) {
-        void deleteUserInstructionRemote(id);
-        if (state.activeInstructionId === id) {
-          void setActiveInstructionRemote(null);
-        }
-      }
-
-      return { userInstructions: next, activeInstructionId: nextActiveId };
-    });
+    if (isTursoConfigured()) {
+      void deleteUserInstructionRemote(id);
+    }
   },
 
-  setActiveInstruction: (id) => {
-    set((state) => {
-      const next = state.userInstructions.map((i) => ({
-        ...i,
-        isActive: i.id === id,
-      }));
+  /** Toggles an instruction's active flag and rolls back if persistence fails. */
+  setInstructionActive: (id, isActive) => {
+    const previous = get().userInstructions.find((i) => i.id === id)?.isActive;
+    if (previous === undefined || previous === isActive) {
+      return;
+    }
 
-      if (isTursoConfigured()) {
-        void setActiveInstructionRemote(id);
-      }
+    const seq = (instructionToggleSeq.get(id) ?? 0) + 1;
+    instructionToggleSeq.set(id, seq);
 
-      return { userInstructions: next, activeInstructionId: id };
-    });
+    set((state) => ({
+      userInstructions: state.userInstructions.map((i) => (i.id === id ? { ...i, isActive } : i)),
+    }));
+
+    if (isTursoConfigured()) {
+      void setInstructionActiveRemote(id, isActive).catch((error) => {
+        if (instructionToggleSeq.get(id) !== seq) {
+          return;
+        }
+        const message = error instanceof Error ? error.message : "Unexpected error";
+        set((state) => ({
+          userInstructions: state.userInstructions.map((i) =>
+            i.id === id ? { ...i, isActive: previous } : i,
+          ),
+        }));
+        toast.error("Failed to update instruction", { description: message });
+      });
+    }
   },
 
   // ─── Skills ─────────────────────────────────────────
@@ -311,11 +318,12 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
 
   // ─── Helpers ────────────────────────────────────────
 
+  /** Returns the joined content of all active non-empty user instructions, or null. */
   getActiveInstructionContent: () => {
-    const state = get();
-    if (!state.activeInstructionId) return null;
-    const instruction = state.userInstructions.find((i) => i.id === state.activeInstructionId);
-    return instruction?.content ?? null;
+    const contents = get()
+      .userInstructions.filter((i) => i.isActive && i.content)
+      .map((i) => i.content);
+    return contents.length > 0 ? contents.join("\n\n") : null;
   },
 
   getActiveSkillContent: () => {

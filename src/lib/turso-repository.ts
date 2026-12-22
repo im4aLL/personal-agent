@@ -84,7 +84,7 @@ async function runMigrationsInner(): Promise<void> {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       content TEXT NOT NULL,
-      is_active INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
@@ -197,6 +197,11 @@ async function runMigrationsInner(): Promise<void> {
       ON memories (conversation_id, created_at DESC)
     `);
     await tursoExecute("UPDATE schema_meta SET version = 8");
+  }
+
+  if (version < 9) {
+    await tursoExecute("UPDATE user_instructions SET is_active = 1");
+    await tursoExecute("UPDATE schema_meta SET version = 9");
   }
 }
 

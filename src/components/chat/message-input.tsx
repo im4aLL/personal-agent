@@ -38,7 +38,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu";
-import { Popover, PopoverAnchor, PopoverContent } from "#components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "#components/ui/popover";
 import { Textarea } from "#components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
 import { systemPromptFromState, useChat } from "#hooks/use-chat";
@@ -53,7 +53,7 @@ import {
   resolveContextWindow,
 } from "#lib/context";
 import type { ModelInfo } from "#lib/providers";
-import type { Attachment, Message } from "#lib/types/chat";
+import type { Attachment, Message, UserInstruction } from "#lib/types/chat";
 import { formatTokenCount } from "#lib/usage";
 import { cn } from "#lib/utils";
 import { useAgentsStore } from "#store/agents";
@@ -334,6 +334,58 @@ function ThinkingSelector() {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Displays a compact active-instruction count popover with per-item disable actions. */
+function ActiveInstructionsIndicator({
+  instructions,
+  onDisable,
+}: {
+  instructions: UserInstruction[];
+  onDisable: (id: string) => void;
+}) {
+  if (instructions.length === 0) {
+    return null;
+  }
+
+  const label = instructions.length === 1 ? "instruction" : "instructions";
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          aria-label={`${instructions.length} active ${label}`}
+        >
+          {instructions.length} {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-64 p-2">
+        <div className="max-h-60 space-y-1 overflow-y-auto">
+          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Active instructions</p>
+          {instructions.map((instruction) => (
+            <div
+              key={instruction.id}
+              className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-accent"
+            >
+              <span className="truncate">{instruction.name}</span>
+              <button
+                type="button"
+                className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                aria-label={`Disable instruction ${instruction.name}`}
+                onClick={() => onDisable(instruction.id)}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -635,13 +687,12 @@ export function MessageInput() {
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
   const providers = useChatStore((state) => state.providers);
-  const activeInstructionId = useAgentsStore((s) => s.activeInstructionId);
   const activeSkillId = useAgentsStore((s) => s.activeSkillId);
   const activeAgentId = useAgentsStore((s) => s.activeAgentId);
   const userInstructions = useAgentsStore((s) => s.userInstructions);
   const skills = useAgentsStore((s) => s.skills);
   const agents = useAgentsStore((s) => s.customAgents);
-  const setActiveInstruction = useAgentsStore((s) => s.setActiveInstruction);
+  const setInstructionActive = useAgentsStore((s) => s.setInstructionActive);
   const deactivateSkill = useAgentsStore((s) => s.deactivateSkill);
   const deactivateAgent = useAgentsStore((s) => s.deactivateAgent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -668,10 +719,10 @@ export function MessageInput() {
     return "Message...";
   }, [isOffline, activeProvider, isModelDisabled, canSend, isGenerating]);
 
-  const activeInstructionName = useMemo(() => {
-    if (!activeInstructionId) return null;
-    return userInstructions.find((i) => i.id === activeInstructionId)?.name ?? null;
-  }, [activeInstructionId, userInstructions]);
+  const activeInstructions = useMemo(
+    () => userInstructions.filter((i) => i.isActive),
+    [userInstructions],
+  );
 
   const activeSkillName = useMemo(() => {
     if (!activeSkillId) return null;
@@ -683,7 +734,7 @@ export function MessageInput() {
     return agents.find((a) => a.id === activeAgentId)?.name ?? null;
   }, [activeAgentId, agents]);
 
-  const hasActiveItems = activeInstructionName || activeSkillName || activeAgentName;
+  const hasActiveItems = Boolean(activeSkillName) || Boolean(activeAgentName);
 
   // Mirrors the slash-command parsing in useChat's sendMessage: while
   // composing "/name rest", the skill/agent it would activate replaces
@@ -720,7 +771,6 @@ export function MessageInput() {
     if (!slashActivation) return systemPrompt ?? "";
     return (
       systemPromptFromState({
-        activeInstructionId,
         activeSkillId: slashActivation.kind === "skill" ? slashActivation.id : activeSkillId,
         activeAgentId: slashActivation.kind === "agent" ? slashActivation.id : activeAgentId,
         memoryEnabled: memoryEnabledForPreview,
@@ -732,7 +782,6 @@ export function MessageInput() {
   }, [
     slashActivation,
     systemPrompt,
-    activeInstructionId,
     activeSkillId,
     activeAgentId,
     memoryEnabledForPreview,
@@ -981,20 +1030,6 @@ export function MessageInput() {
       >
         {hasActiveItems && (
           <div className="flex flex-wrap gap-1.5 px-4 pb-3">
-            {activeInstructionName && (
-              <div className="inline-flex items-center gap-1 rounded-full border bg-accent/50 px-2.5 py-0.5 text-xs">
-                <span className="text-muted-foreground">Instruction:</span>
-                <span className="font-medium">{activeInstructionName}</span>
-                <button
-                  type="button"
-                  className="ml-0.5 rounded-full hover:bg-accent"
-                  aria-label={`Deactivate instruction ${activeInstructionName}`}
-                  onClick={() => setActiveInstruction(null)}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </div>
-            )}
             {activeSkillName && (
               <div className="inline-flex items-center gap-1 rounded-full border bg-accent/50 px-2.5 py-0.5 text-xs">
                 <SparklesIcon className="size-3 text-muted-foreground" />
@@ -1136,6 +1171,10 @@ export function MessageInput() {
           </Button>
           <ModelSelector />
           <ThinkingSelector />
+          <ActiveInstructionsIndicator
+            instructions={activeInstructions}
+            onDisable={(id) => setInstructionActive(id, false)}
+          />
           {activeProvider && (
             <div className="group/context-actions ml-auto hidden items-center gap-2 sm:flex">
               <Tooltip>
