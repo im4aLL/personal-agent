@@ -324,6 +324,12 @@ export function AppSidebar() {
     });
   }
 
+  /**
+   * Renders a single sidebar conversation row or its inline rename input.
+   *
+   * @param conversation - Conversation metadata displayed in the row.
+   * @param options.icon - Leading icon component; defaults to a message icon.
+   */
   function renderConversationItem(
     conversation: Conversation,
     { icon: Icon = MessageSquareIcon }: { icon?: React.ComponentType<{ className?: string }> } = {},
@@ -365,12 +371,15 @@ export function AppSidebar() {
                 selectConversationFromSummary(toConversationSummary(conversation));
                 navigate("/");
               }}
-              className="pr-14"
+              className="pr-2 group-hover/menu-item:pr-14 group-has-[[data-conversation-actions]:focus-within]/menu-item:pr-14 pointer-coarse:pr-14 group-data-[collapsible=icon]:p-2!"
             >
               <ConversationActivityIcon conversationId={conversation.id} icon={Icon} />
               <span>{conversation.title}</span>
             </SidebarMenuButton>
-            <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/menu-item:opacity-100 focus-within:opacity-100 group-data-[collapsible=icon]:hidden">
+            <div
+              data-conversation-actions
+              className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/menu-item:pointer-events-auto group-hover/menu-item:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-data-[collapsible=icon]:hidden"
+            >
               <Button
                 variant="ghost"
                 size="icon-xs"
