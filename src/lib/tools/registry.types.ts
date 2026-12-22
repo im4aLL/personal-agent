@@ -1,4 +1,5 @@
 import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.types";
+import type { GeneratedImagePayload } from "./create-image.types";
 
 /**
  * Input of {@link buildEnabledTools}.
@@ -15,7 +16,7 @@ import type { SubagentRuntimeContext, SubagentTurnBudget } from "#lib/subagent.t
  * flags travel independently.
  */
 export type BuildEnabledToolsOptions = {
-  /** Source conversation id, used by scoped memory tools and the Opencode Go session header. */
+  /** Source conversation id, used by scoped memory tools and Opencode Go and Command Code session headers. */
   conversationId?: string | null;
   /** Source conversation title shown in the subagent approval dialog. */
   conversationTitle?: string;
@@ -47,4 +48,6 @@ export type BuildEnabledToolsOptions = {
    * @returns The runtime to inherit, or `null` when no provider is available.
    */
   resolveSubagentRuntime: () => SubagentRuntimeContext | null;
+  /** Callback that attaches a generated image to the active assistant message outside LLM context. */
+  onImageGenerated?: (image: GeneratedImagePayload) => void;
 };

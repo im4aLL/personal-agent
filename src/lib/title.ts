@@ -14,7 +14,7 @@ const SUMMARY_PROMPT = `Summarize this conversation so far. Preserve names, deci
  * It strips surrounding quotes and a trailing sentence punctuation from the
  * reply and throws when the result is empty, so the caller can keep the existing
  * title instead of persisting a blank one. `conversationId` only scopes the
- * Opencode Go session header.
+ * Opencode Go and Command Code session headers.
  */
 export async function generateConversationTitle(
   firstUserMessage: string,

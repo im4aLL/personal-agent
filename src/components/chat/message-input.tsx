@@ -38,7 +38,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu";
-import { Popover, PopoverAnchor, PopoverContent } from "#components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "#components/ui/popover";
 import { Textarea } from "#components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
 import { systemPromptFromState, useChat } from "#hooks/use-chat";
@@ -53,7 +53,7 @@ import {
   resolveContextWindow,
 } from "#lib/context";
 import type { ModelInfo } from "#lib/providers";
-import type { Attachment, Message } from "#lib/types/chat";
+import type { Attachment, Message, UserInstruction } from "#lib/types/chat";
 import { formatTokenCount } from "#lib/usage";
 import { cn } from "#lib/utils";
 import { useAgentsStore } from "#store/agents";
@@ -64,6 +64,42 @@ import { QueuedMessages } from "./queued-messages";
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PDF_MIME_TYPE = "application/pdf";
+const ACCEPTED_EXTENSIONS = [
+  ".pdf",
+  ".txt",
+  ".csv",
+  ".json",
+  ".xml",
+  ".html",
+  ".css",
+  ".js",
+  ".ts",
+  ".tsx",
+  ".jsx",
+  ".md",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".ini",
+  ".cfg",
+  ".log",
+  ".env",
+];
+const ACCEPTED_FILE_TYPES = ["image/*", PDF_MIME_TYPE, ...ACCEPTED_EXTENSIONS].join(",");
+
+/** Checks whether a file matches the supported image, PDF, or text attachment types. */
+function isSupportedFile(file: File): boolean {
+  if (
+    IMAGE_MIME_TYPES.includes(file.type) ||
+    file.type === PDF_MIME_TYPE ||
+    file.type.startsWith("text/")
+  ) {
+    return true;
+  }
+
+  const lowerName = file.name.toLowerCase();
+  return ACCEPTED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+}
 
 function createAttachmentId(): string {
   return `att-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -242,7 +278,7 @@ function ModelSelector() {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-9 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-48 sm:flex-none"
+            className="h-7 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-48 sm:flex-none"
           >
             {isLoading ? <Loader2Icon className="size-3 shrink-0 animate-spin" /> : null}
             <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
@@ -312,7 +348,7 @@ function ThinkingSelector() {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-9 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-40 sm:flex-none"
+          className="h-7 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-40 sm:flex-none"
         >
           <BrainIcon className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
@@ -334,6 +370,58 @@ function ThinkingSelector() {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Displays a compact active-instruction count popover with per-item disable actions. */
+function ActiveInstructionsIndicator({
+  instructions,
+  onDisable,
+}: {
+  instructions: UserInstruction[];
+  onDisable: (id: string) => void;
+}) {
+  if (instructions.length === 0) {
+    return null;
+  }
+
+  const label = instructions.length === 1 ? "instruction" : "instructions";
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          aria-label={`${instructions.length} active ${label}`}
+        >
+          {instructions.length} {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-64 p-2">
+        <div className="max-h-60 space-y-1 overflow-y-auto">
+          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Active instructions</p>
+          {instructions.map((instruction) => (
+            <div
+              key={instruction.id}
+              className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-accent"
+            >
+              <span className="truncate">{instruction.name}</span>
+              <button
+                type="button"
+                className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                aria-label={`Disable instruction ${instruction.name}`}
+                onClick={() => onDisable(instruction.id)}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -607,10 +695,13 @@ function ContextUsageIndicator({
   );
 }
 
+/** Renders the chat message composer with attachments, selectors, and context indicator. */
 export function MessageInput() {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [slashOpen, setSlashOpen] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragCounterRef = useRef(0);
   const {
     sendMessage,
     stop,
@@ -635,13 +726,12 @@ export function MessageInput() {
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
   const providers = useChatStore((state) => state.providers);
-  const activeInstructionId = useAgentsStore((s) => s.activeInstructionId);
   const activeSkillId = useAgentsStore((s) => s.activeSkillId);
   const activeAgentId = useAgentsStore((s) => s.activeAgentId);
   const userInstructions = useAgentsStore((s) => s.userInstructions);
   const skills = useAgentsStore((s) => s.skills);
   const agents = useAgentsStore((s) => s.customAgents);
-  const setActiveInstruction = useAgentsStore((s) => s.setActiveInstruction);
+  const setInstructionActive = useAgentsStore((s) => s.setInstructionActive);
   const deactivateSkill = useAgentsStore((s) => s.deactivateSkill);
   const deactivateAgent = useAgentsStore((s) => s.deactivateAgent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -668,10 +758,10 @@ export function MessageInput() {
     return "Message...";
   }, [isOffline, activeProvider, isModelDisabled, canSend, isGenerating]);
 
-  const activeInstructionName = useMemo(() => {
-    if (!activeInstructionId) return null;
-    return userInstructions.find((i) => i.id === activeInstructionId)?.name ?? null;
-  }, [activeInstructionId, userInstructions]);
+  const activeInstructions = useMemo(
+    () => userInstructions.filter((i) => i.isActive),
+    [userInstructions],
+  );
 
   const activeSkillName = useMemo(() => {
     if (!activeSkillId) return null;
@@ -683,7 +773,7 @@ export function MessageInput() {
     return agents.find((a) => a.id === activeAgentId)?.name ?? null;
   }, [activeAgentId, agents]);
 
-  const hasActiveItems = activeInstructionName || activeSkillName || activeAgentName;
+  const hasActiveItems = Boolean(activeSkillName) || Boolean(activeAgentName);
 
   // Mirrors the slash-command parsing in useChat's sendMessage: while
   // composing "/name rest", the skill/agent it would activate replaces
@@ -720,7 +810,6 @@ export function MessageInput() {
     if (!slashActivation) return systemPrompt ?? "";
     return (
       systemPromptFromState({
-        activeInstructionId,
         activeSkillId: slashActivation.kind === "skill" ? slashActivation.id : activeSkillId,
         activeAgentId: slashActivation.kind === "agent" ? slashActivation.id : activeAgentId,
         memoryEnabled: memoryEnabledForPreview,
@@ -732,7 +821,6 @@ export function MessageInput() {
   }, [
     slashActivation,
     systemPrompt,
-    activeInstructionId,
     activeSkillId,
     activeAgentId,
     memoryEnabledForPreview,
@@ -829,6 +917,7 @@ export function MessageInput() {
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (event.defaultPrevented) return;
 
       // One Escape performs one action: a key press inside a dialog, popover,
       // combobox popup, or sheet dismisses that surface and must not also stop the
@@ -885,13 +974,22 @@ export function MessageInput() {
     fileInputRef.current?.click();
   }
 
-  async function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
+  /** Validates and converts selected or dropped files into chat attachments. */
+  async function processFiles(files: FileList | File[]): Promise<void> {
+    if (files.length === 0) {
+      return;
+    }
 
     const newAttachments: Attachment[] = [];
 
-    for (const file of files) {
+    for (const file of Array.from(files)) {
+      if (!isSupportedFile(file)) {
+        toast.error(`Unsupported file type: ${file.name}`, {
+          description: "Supported: images, PDF, and common text/code files.",
+        });
+        continue;
+      }
+
       if (file.size > MAX_FILE_SIZE) {
         toast.error(`File too large: ${file.name}`, {
           description: `Maximum file size is ${formatFileSize(MAX_FILE_SIZE)}.`,
@@ -911,9 +1009,75 @@ export function MessageInput() {
     if (newAttachments.length > 0) {
       setAttachments((prev) => [...prev, ...newAttachments]);
     }
+  }
+
+  /** Handles files chosen via the hidden file picker input. */
+  async function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files;
+
+    if (!files || files.length === 0) {
+      return;
+    }
+
+    await processFiles(files);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  }
+
+  /** Checks whether a drag event carries files. */
+  function hasDraggedFiles(event: React.DragEvent<HTMLElement>): boolean {
+    return Array.from(event.dataTransfer.types).includes("Files");
+  }
+
+  /** Activates the composer dropzone highlight when dragging files into the area. */
+  function handleDragEnter(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  }
+
+  /** Keeps the dropzone active while files are dragged over the composer. */
+  function handleDragOver(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  /** Clears the dropzone highlight once the dragged files leave the composer. */
+  function handleDragLeave(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  }
+
+  /** Processes files dropped onto the composer through the shared attachment path. */
+  function handleDrop(event: React.DragEvent<HTMLElement>): void {
+    if (!hasDraggedFiles(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+
+    if (event.dataTransfer.files.length > 0) {
+      void processFiles(event.dataTransfer.files);
     }
   }
 
@@ -959,7 +1123,7 @@ export function MessageInput() {
     isGenerating && canSend && !isCompacting && (value.trim().length > 0 || hasAttachments);
 
   return (
-    <div className="border-t bg-background px-4 py-4">
+    <div className="bg-background px-3 py-2">
       <div className={cn(fixedWidth && "max-w-[896px] mx-auto")}>
         <QueuedMessages
           messages={queuedMessages}
@@ -973,28 +1137,28 @@ export function MessageInput() {
           onClear={clearQueue}
         />
       </div>
-      <div
+      <section
+        aria-label="Message composer"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col rounded-2xl border bg-background p-2 dark:bg-transparent",
+          "relative flex flex-col rounded-2xl border bg-background p-1.5 transition-colors dark:bg-transparent",
           fixedWidth && "max-w-[896px] mx-auto",
+          isDragging && "border-primary bg-primary/5 ring-2 ring-primary/30 dark:bg-primary/10",
         )}
       >
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-background/80 backdrop-blur-[1px]">
+            <div className="flex items-center gap-2 rounded-full border border-primary/40 bg-background px-4 py-1.5 text-sm font-medium text-primary shadow-sm">
+              <PaperclipIcon className="size-4" />
+              Drop files to attach
+            </div>
+          </div>
+        )}
         {hasActiveItems && (
-          <div className="flex flex-wrap gap-1.5 px-4 pb-3">
-            {activeInstructionName && (
-              <div className="inline-flex items-center gap-1 rounded-full border bg-accent/50 px-2.5 py-0.5 text-xs">
-                <span className="text-muted-foreground">Instruction:</span>
-                <span className="font-medium">{activeInstructionName}</span>
-                <button
-                  type="button"
-                  className="ml-0.5 rounded-full hover:bg-accent"
-                  aria-label={`Deactivate instruction ${activeInstructionName}`}
-                  onClick={() => setActiveInstruction(null)}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </div>
-            )}
+          <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
             {activeSkillName && (
               <div className="inline-flex items-center gap-1 rounded-full border bg-accent/50 px-2.5 py-0.5 text-xs">
                 <SparklesIcon className="size-3 text-muted-foreground" />
@@ -1028,7 +1192,7 @@ export function MessageInput() {
           </div>
         )}
         {hasAttachments && (
-          <div className="flex flex-wrap gap-2 px-4 pb-3">
+          <div className="flex flex-wrap gap-2 px-2 pb-1.5">
             {attachments.map((attachment) => (
               <div
                 key={attachment.id}
@@ -1057,7 +1221,7 @@ export function MessageInput() {
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="absolute right-1 top-1 size-5 rounded-full opacity-0 group-hover/attachment:opacity-100"
+                  className="absolute right-1 top-1 size-5 rounded-full opacity-0 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   aria-label={`Remove ${attachment.name}`}
                   onClick={() => removeAttachment(attachment.id)}
                 >
@@ -1076,11 +1240,11 @@ export function MessageInput() {
             onPaste={handlePaste}
             rows={1}
             ref={textareaRef}
-            className="max-h-60 min-h-12 resize-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="max-h-60 min-h-9 resize-none border-0 bg-transparent px-3 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
             maxLength={MAX_MESSAGE_LENGTH}
             aria-label="Message input"
           />
-          <div className="flex items-center gap-1 p-1.5">
+          <div className="flex items-center gap-1 p-0.5">
             {/* Same gate as Submit: a Queue button that cannot submit is never rendered. */}
             {canQueue && (
               <Button
@@ -1116,28 +1280,32 @@ export function MessageInput() {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1 px-1 pt-2">
+        <div className="flex flex-wrap items-center gap-1 px-0.5 pt-1">
           <input
             ref={fileInputRef}
             type="file"
             multiple
             className="hidden"
             onChange={handleFilesSelected}
-            accept="image/*,.pdf,application/pdf,.txt,.csv,.json,.xml,.html,.css,.js,.ts,.tsx,.jsx,.md,.yaml,.yml,.toml,.ini,.cfg,.log,.env"
+            accept={ACCEPTED_FILE_TYPES}
           />
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             aria-label="Attach file"
             onClick={handleAttachClick}
           >
-            <PaperclipIcon className="size-4" />
+            <PaperclipIcon className="size-3.5" />
           </Button>
           <ModelSelector />
           <ThinkingSelector />
+          <ActiveInstructionsIndicator
+            instructions={activeInstructions}
+            onDisable={(id) => setInstructionActive(id, false)}
+          />
           {activeProvider && (
-            <div className="group/context-actions ml-auto hidden items-center gap-2 sm:flex">
+            <div className="group/context-actions ml-auto flex items-center gap-2">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1145,7 +1313,7 @@ export function MessageInput() {
                     variant="ghost"
                     size="icon-xs"
                     className={cn(
-                      "text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/context-actions:opacity-100",
+                      "text-muted-foreground opacity-60 transition-opacity hover:opacity-100 hover:text-foreground group-hover/context-actions:opacity-100 group-focus-within/context-actions:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
                       isCompacting && "opacity-100",
                     )}
                     aria-label="Compact context now"
@@ -1176,7 +1344,7 @@ export function MessageInput() {
             </div>
           )}
         </div>
-      </div>
+      </section>
       <SlashCommandAutocomplete
         open={slashOpen && showSlashAutocomplete && slashItems.length > 0}
         onOpenChange={setSlashOpen}

@@ -1,7 +1,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 import { proxyFetch } from "#lib/ai";
-import { buildOpencodeGoHeaders, shouldUseProxy } from "#lib/providers";
+import { buildRequestHeaders, shouldUseProxy } from "#lib/providers";
 import type { CreateChatModelOptions, ReasoningEffort } from "./chat-model.types";
 
 /**
@@ -23,8 +23,8 @@ const THINKING_TO_REASONING: Record<string, ReasoningEffort> = {
  * Every prompt path (`useChat`'s stream, conversation titles, conversation
  * summaries, and nested subagent runs) goes through this function so proxy and
  * header behavior cannot drift between them. Requests go through the Rust proxy
- * when `connectionMode` is `proxy` or the base URL is Opencode Go, and the
- * Opencode Go session header is scoped to `conversationId`.
+ * when `connectionMode` is `proxy` or the base URL is Opencode Go or Command
+ * Code, and the provider session header is scoped to `conversationId`.
  *
  * @param options - Provider connection details, conversation scope, and model id.
  * @returns A language model that can be passed to `streamText` or `generateText`.
@@ -34,7 +34,7 @@ export function createChatModel(options: CreateChatModelOptions): LanguageModel 
     name: options.providerName,
     baseURL: options.baseUrl,
     apiKey: options.apiKey,
-    headers: buildOpencodeGoHeaders(options.baseUrl, options.conversationId),
+    headers: buildRequestHeaders(options.baseUrl, options.conversationId),
     fetch: shouldUseProxy(options) ? proxyFetch : undefined,
   });
 

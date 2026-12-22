@@ -22,11 +22,10 @@ type SubTab = "instructions" | "skills" | "agents";
 
 export function InstructionsTab() {
   const instructions = useAgentsStore((s) => s.userInstructions);
-  const activeInstructionId = useAgentsStore((s) => s.activeInstructionId);
   const createInstruction = useAgentsStore((s) => s.createInstruction);
   const updateInstruction = useAgentsStore((s) => s.updateInstruction);
   const deleteInstruction = useAgentsStore((s) => s.deleteInstruction);
-  const setActiveInstruction = useAgentsStore((s) => s.setActiveInstruction);
+  const setInstructionActive = useAgentsStore((s) => s.setInstructionActive);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<UserInstruction | null>(null);
@@ -53,12 +52,9 @@ export function InstructionsTab() {
     setDialogOpen(true);
   }
 
+  /** Toggles the selected instruction between active and disabled. */
   function handleToggleActive(instruction: UserInstruction) {
-    if (activeInstructionId === instruction.id) {
-      setActiveInstruction(null);
-    } else {
-      setActiveInstruction(instruction.id);
-    }
+    setInstructionActive(instruction.id, !instruction.isActive);
   }
 
   return (
@@ -88,11 +84,12 @@ export function InstructionsTab() {
                   onClick={() => setSelectedId(instruction.id)}
                 >
                   <span className="truncate">{instruction.name}</span>
-                  {instruction.isActive && (
-                    <Badge variant="secondary" className="text-xs">
-                      Active
-                    </Badge>
-                  )}
+                  <Badge
+                    variant={instruction.isActive ? "secondary" : "outline"}
+                    className="text-xs"
+                  >
+                    {instruction.isActive ? "Active" : "Disabled"}
+                  </Badge>
                 </button>
               ))}
             </div>
@@ -107,11 +104,9 @@ export function InstructionsTab() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
                 <h3 className="font-medium">{selected.name}</h3>
-                {selected.isActive && (
-                  <Badge variant="secondary" className="text-xs">
-                    Active
-                  </Badge>
-                )}
+                <Badge variant={selected.isActive ? "secondary" : "outline"} className="text-xs">
+                  {selected.isActive ? "Active" : "Disabled"}
+                </Badge>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -119,7 +114,7 @@ export function InstructionsTab() {
                   variant={selected.isActive ? "secondary" : "outline"}
                   onClick={() => handleToggleActive(selected)}
                 >
-                  {selected.isActive ? "Deactivate" : "Set active"}
+                  {selected.isActive ? "Disable" : "Enable"}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => handleEdit(selected)}>
                   Edit

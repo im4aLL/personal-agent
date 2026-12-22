@@ -8,38 +8,54 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-
-type Theme = "light" | "dark" | "system";
-
-type ThemeProviderState = {
-  theme: Theme;
-  setTheme: (theme: Theme) => void;
-};
+import { loadColorTheme, saveColorTheme } from "#lib/config";
+import { isDarkOnlyColorTheme } from "#lib/themes";
+import type { ColorThemeId } from "#lib/themes.types";
+import type {
+  ResolvedMode,
+  Theme,
+  ThemeProviderProps,
+  ThemeProviderState,
+} from "./theme-provider.types";
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
 
 const DEFAULT_STORAGE_KEY = "personal-agent-theme";
 
-function getSystemTheme(): "light" | "dark" {
+/**
+ * Returns the OS preferred color scheme.
+ */
+function getSystemTheme(): ResolvedMode {
+  if (typeof window === "undefined") {
+    return "light";
+  }
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function applyTheme(theme: Theme) {
+/**
+ * Applies mode classes and `data-theme` attribute to the document root.
+ */
+function applyTheme(theme: Theme, colorTheme: ColorThemeId, systemMode: ResolvedMode) {
   const root = document.documentElement;
   root.classList.remove("light", "dark", "system");
+
+  if (isDarkOnlyColorTheme(colorTheme)) {
+    root.setAttribute("data-theme", colorTheme);
+    root.classList.add("dark");
+    return;
+  }
+
+  root.removeAttribute("data-theme");
   root.classList.add(theme);
 
   if (theme === "system") {
-    root.classList.add(getSystemTheme());
+    root.classList.add(systemMode);
   }
 }
 
-interface ThemeProviderProps {
-  children: React.ReactNode;
-  defaultTheme?: Theme;
-  storageKey?: string;
-}
-
+/**
+ * Provides mode and color theme state synchronized with localStorage and the DOM.
+ */
 export function ThemeProvider({
   children,
   defaultTheme = "system",
@@ -52,27 +68,27 @@ export function ThemeProvider({
 
     try {
       const stored = window.localStorage.getItem(storageKey) as Theme | null;
-      return stored ?? defaultTheme;
+      return stored === "light" || stored === "dark" || stored === "system" ? stored : defaultTheme;
     } catch {
       return defaultTheme;
     }
   });
 
-  useLayoutEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
+  const [colorTheme, setColorThemeState] = useState<ColorThemeId>(() => loadColorTheme());
+  const [systemMode, setSystemMode] = useState<ResolvedMode>(() => getSystemTheme());
 
   useEffect(() => {
-    if (theme !== "system") {
-      return;
-    }
-
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => applyTheme("system");
+    const syncSystemMode = () => setSystemMode(media.matches ? "dark" : "light");
+    syncSystemMode();
 
-    media.addEventListener("change", handleChange);
-    return () => media.removeEventListener("change", handleChange);
-  }, [theme]);
+    media.addEventListener("change", syncSystemMode);
+    return () => media.removeEventListener("change", syncSystemMode);
+  }, []);
+
+  useLayoutEffect(() => {
+    applyTheme(theme, colorTheme, systemMode);
+  }, [theme, colorTheme, systemMode]);
 
   const setTheme = useCallback(
     (value: Theme) => {
@@ -86,13 +102,29 @@ export function ThemeProvider({
     [storageKey],
   );
 
+  const setColorTheme = useCallback((value: ColorThemeId) => {
+    saveColorTheme(value);
+    setColorThemeState(value);
+  }, []);
+
+  const effectiveMode: ResolvedMode = isDarkOnlyColorTheme(colorTheme)
+    ? "dark"
+    : theme === "system"
+      ? systemMode
+      : theme;
+
   return (
-    <ThemeProviderContext.Provider value={{ theme, setTheme }}>
+    <ThemeProviderContext.Provider
+      value={{ theme, setTheme, colorTheme, setColorTheme, effectiveMode }}
+    >
       {children}
     </ThemeProviderContext.Provider>
   );
 }
 
+/**
+ * Returns the active theme context value.
+ */
 export function useTheme() {
   const context = useContext(ThemeProviderContext);
   if (context === undefined) {

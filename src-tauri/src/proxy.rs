@@ -53,8 +53,9 @@ fn user_agent() -> String {
 }
 
 // Go handling is URL-sniffed (opencode.ai/zen/go), not provider-typed, so custom-domain mirrors won't match.
-// Note: User-Agent is sent for every provider, not just Go; x-opencode-session
-// is forwarded transparently whenever the frontend sets it.
+// Note: User-Agent is sent for every provider; session headers such as
+// x-opencode-session and CommandCode-Session-Id are forwarded transparently
+// whenever the frontend sets them.
 
 fn has_user_agent(headers: &HashMap<String, String>) -> bool {
     headers.keys().any(|key| key.eq_ignore_ascii_case("user-agent"))

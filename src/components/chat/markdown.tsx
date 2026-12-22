@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "#components/ui/button";
 import { downloadImage, downloadViaProxy, sanitizeFilename } from "#lib/download";
 import { cn } from "#lib/utils";
+import { ImageLightbox } from "./image-lightbox";
 
 interface MarkdownProps {
   children: string;
@@ -27,6 +28,7 @@ function nodeToText(node: ReactNode): string {
 
 const LANGUAGE_RE = /language-([\w+-]+)/;
 
+/** Renders a fenced code block with a hover-revealed language label and copy button. */
 function CodeBlock({ children, className }: { children: ReactNode; className?: string }) {
   const [copied, setCopied] = useState(false);
   const language = LANGUAGE_RE.exec(className ?? "")?.[1];
@@ -44,20 +46,14 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
   };
 
   return (
-    <div className="relative group/code my-3 max-w-full rounded-lg overflow-hidden bg-popover">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-muted/70">
-        <span className="text-xs text-muted-foreground font-mono">{language ?? "text"}</span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Copy code"
-          onClick={handleCopy}
-          className="opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 transition-opacity"
-        >
+    <div className="relative group/code my-2 max-w-full rounded-lg overflow-hidden bg-popover">
+      <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-md bg-popover/85 px-1.5 py-0.5 backdrop-blur-sm opacity-0 transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 pointer-coarse:opacity-100">
+        <span className="text-[11px] text-muted-foreground font-mono">{language ?? "text"}</span>
+        <Button variant="ghost" size="icon-xs" aria-label="Copy code" onClick={handleCopy}>
           {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
         </Button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-4 text-sm bg-transparent not-prose">
+      <pre className="max-w-full overflow-x-auto p-3 text-[13px] leading-relaxed bg-transparent not-prose">
         <code className={cn(className, "font-mono")}>{children}</code>
       </pre>
     </div>
@@ -67,14 +63,23 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
 const FILE_EXTENSIONS =
   /\.(pdf|zip|gz|tar|xz|7z|rar|docx?|xlsx?|pptx?|epub|mp[34]|mov|avi|mkv|wav|flac)$/i;
 
+/** Renders an inline Markdown image with click-to-preview lightbox and hover download. */
 function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
-  const handleDownload = async () => {
-    if (!src) return;
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  /** Downloads the rendered image via the native save dialog. */
+  const handleDownload = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+
+    if (!src) {
+      return;
+    }
 
     const baseName = sanitizeFilename(alt ?? "image");
 
     try {
       const saved = await downloadImage(src, baseName);
+
       if (saved) {
         toast.success("Image saved");
       }
@@ -83,20 +88,32 @@ function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
     }
   };
 
+  if (!src) {
+    return null;
+  }
+
   return (
     <span className="inline-block relative group/img my-2">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} className="max-w-full rounded-lg" />
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(true)}
+        aria-label={alt ? `Preview image: ${alt}` : "Preview image"}
+        className="block cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className="max-w-full rounded-lg" />
+      </button>
       <Button
         type="button"
         variant="ghost"
         size="icon-xs"
         aria-label="Download image"
         onClick={handleDownload}
-        className="absolute top-2 right-2 z-10 opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100 transition-opacity bg-background/80 hover:bg-background"
+        className="absolute top-2 right-2 z-10 opacity-0 group-hover/img:opacity-100 group-focus-within/img:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity bg-background/80 hover:bg-background"
       >
         <DownloadIcon className="size-3" />
       </Button>
+      <ImageLightbox src={src} alt={alt} open={previewOpen} onOpenChange={setPreviewOpen} />
     </span>
   );
 }
@@ -341,12 +358,13 @@ export function remarkSoftBreaks() {
   };
 }
 
+/** Renders Markdown message content with GFM, soft breaks, and syntax highlighting. */
 export function Markdown({ children, className }: MarkdownProps) {
   const formatted = useMemo(() => fenceUnfencedBlocks(children), [children]);
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert max-w-none break-words prose-headings:mt-5 prose-headings:mb-2 prose-hr:my-2",
+        "prose prose-sm dark:prose-invert w-full min-w-0 max-w-full break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm prose-h4:text-sm prose-hr:my-2 prose-hr:border-0",
         className,
       )}
     >
@@ -356,6 +374,13 @@ export function Markdown({ children, className }: MarkdownProps) {
         components={{
           pre({ children }) {
             return <>{children}</>;
+          },
+          table({ children }) {
+            return (
+              <div className="my-3 w-full min-w-0 max-w-full overflow-x-auto">
+                <table className="my-0">{children}</table>
+              </div>
+            );
           },
           code: CodeComponent,
           img: ImageWithDownload,

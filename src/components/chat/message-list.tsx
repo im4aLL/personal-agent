@@ -1,7 +1,8 @@
 "use client";
 
-import { Loader2Icon, MessageSquareIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowDownIcon, Loader2Icon, MessageSquareIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "#components/ui/button";
 import { useChat } from "#hooks/use-chat";
 import type { Conversation } from "#lib/types/chat";
 import { cn } from "#lib/utils";
@@ -18,22 +19,54 @@ interface MessageListProps {
   onForkFromMessage?: (messageId: string) => void;
 }
 
+/** Renders the scrollable list of messages for a conversation. */
 export function MessageList({ conversation, fixedWidth, onForkFromMessage }: MessageListProps) {
   const { retry, regenerate, editMessage, isGenerating } = useChat();
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const isPinnedToBottomRef = useRef(true);
+  const isProgrammaticScrollRef = useRef(false);
   const lastMessageIdRef = useRef<string | null>(null);
+  const [isScrolledUp, setIsScrolledUp] = useState(false);
   const isMessagesLoading = useChatStore((state) => state.messagesLoading.has(conversation.id));
 
   const messages = conversation.messages;
 
+  /** Updates bottom-pinning state as the user scrolls the message list. */
   const handleScroll = () => {
     const container = containerRef.current;
-    if (!container) return;
+
+    if (!container) {
+      return;
+    }
+
     const distanceFromBottom =
       container.scrollHeight - container.scrollTop - container.clientHeight;
-    isPinnedToBottomRef.current = distanceFromBottom < 48;
+    const isPinned = distanceFromBottom < 48;
+
+    if (isProgrammaticScrollRef.current) {
+      if (isPinned) {
+        isProgrammaticScrollRef.current = false;
+      }
+
+      return;
+    }
+
+    isPinnedToBottomRef.current = isPinned;
+    setIsScrolledUp(!isPinned);
+  };
+
+  /** Releases the programmatic scroll guard when the user interrupts smooth scrolling. */
+  const handleUserScrollIntent = () => {
+    isProgrammaticScrollRef.current = false;
+  };
+
+  /** Smoothly scrolls the message list back to the latest message. */
+  const scrollToBottom = () => {
+    isProgrammaticScrollRef.current = true;
+    isPinnedToBottomRef.current = true;
+    setIsScrolledUp(false);
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: conversation reference changes when messages update
@@ -42,6 +75,7 @@ export function MessageList({ conversation, fixedWidth, onForkFromMessage }: Mes
     // A newly sent user message always snaps the view back to the bottom.
     if (lastMessage && lastMessage.role === "user" && lastMessage.id !== lastMessageIdRef.current) {
       isPinnedToBottomRef.current = true;
+      setIsScrolledUp(false);
     }
     lastMessageIdRef.current = lastMessage?.id ?? null;
 
@@ -72,33 +106,55 @@ export function MessageList({ conversation, fixedWidth, onForkFromMessage }: Mes
   }
 
   return (
-    <div
-      ref={containerRef}
-      onScroll={handleScroll}
-      className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 pb-8"
-    >
-      <div className={cn("flex w-full flex-1 flex-col", fixedWidth && "max-w-[896px] mx-auto")}>
-        {messages.map((message) => (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            isGenerating={isGenerating}
-            onRetry={message.status === "error" ? retry : undefined}
-            onRegenerate={
-              message.role === "assistant" && message.status !== "error" ? regenerate : undefined
-            }
-            onEdit={
-              message.role === "user" ? (content) => editMessage(message.id, content) : undefined
-            }
-            onFork={
-              onForkFromMessage && message.status !== "error"
-                ? () => onForkFromMessage(message.id)
-                : undefined
-            }
-          />
-        ))}
-        <div ref={endRef} />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={containerRef}
+        onScroll={handleScroll}
+        onWheel={handleUserScrollIntent}
+        onTouchStart={handleUserScrollIntent}
+        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 pb-4"
+      >
+        <div
+          className={cn(
+            "flex w-full min-w-0 flex-1 flex-col",
+            fixedWidth && "max-w-[896px] mx-auto",
+          )}
+        >
+          {messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              isGenerating={isGenerating}
+              onRetry={message.status === "error" ? retry : undefined}
+              onRegenerate={
+                message.role === "assistant" && message.status !== "error" ? regenerate : undefined
+              }
+              onEdit={
+                message.role === "user" ? (content) => editMessage(message.id, content) : undefined
+              }
+              onFork={
+                onForkFromMessage && message.status !== "error"
+                  ? () => onForkFromMessage(message.id)
+                  : undefined
+              }
+            />
+          ))}
+          <div ref={endRef} />
+        </div>
       </div>
+      {isScrolledUp && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          aria-label="Scroll to bottom"
+          onClick={scrollToBottom}
+          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border shadow-md"
+        >
+          <ArrowDownIcon className="mr-1 size-3.5" />
+          Scroll to bottom
+        </Button>
+      )}
     </div>
   );
 }

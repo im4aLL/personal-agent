@@ -267,12 +267,12 @@ const MEMORY_SYSTEM_INSTRUCTION =
   "ask to remove everything. If forget refuses because approval is missing, tell the user to " +
   "turn on Allow agent to forget memories in Settings > Preferences and send the request again.";
 
+/** Assembles the system prompt from base instructions, memory, active instructions, skill, and agent. */
 export function systemPromptFromState(state: {
-  activeInstructionId: string | null;
   activeSkillId: string | null;
   activeAgentId: string | null;
   memoryEnabled: boolean;
-  userInstructions: Array<{ id: string; content?: string | null }>;
+  userInstructions: Array<{ id: string; isActive: boolean; content?: string | null }>;
   skills: Array<{ id: string; content?: string | null }>;
   customAgents: Array<{ id: string; content?: string | null }>;
 }): string | undefined {
@@ -282,9 +282,10 @@ export function systemPromptFromState(state: {
     parts.push(MEMORY_SYSTEM_INSTRUCTION);
   }
 
-  if (state.activeInstructionId) {
-    const instruction = state.userInstructions.find((i) => i.id === state.activeInstructionId);
-    if (instruction?.content) parts.push(instruction.content);
+  for (const instruction of state.userInstructions) {
+    if (instruction.isActive && instruction.content) {
+      parts.push(instruction.content);
+    }
   }
 
   if (state.activeSkillId) {
@@ -300,13 +301,10 @@ export function systemPromptFromState(state: {
   return parts.join("\n\n");
 }
 
-// Builds the system prompt from live store state plus the memory flag read at
-// call time, so send/regenerate/edit paths never use a stale memoized prompt
-// after Preferences changes.
+/** Builds the system prompt from live store state and the current memory setting. */
 export function buildCurrentSystemPrompt(): string | undefined {
   const agentsState = useAgentsStore.getState();
   return systemPromptFromState({
-    activeInstructionId: agentsState.activeInstructionId,
     activeSkillId: agentsState.activeSkillId,
     activeAgentId: agentsState.activeAgentId,
     memoryEnabled: loadMemoryEnabled(),
@@ -417,6 +415,8 @@ export function useChat() {
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
   const addMessage = useChatStore((state) => state.addMessage);
+  const addMessageAttachment = useChatStore((state) => state.addMessageAttachment);
+  const clearMessageAttachments = useChatStore((state) => state.clearMessageAttachments);
   const appendMessageContent = useChatStore((state) => state.appendMessageContent);
   const appendMessageReasoning = useChatStore((state) => state.appendMessageReasoning);
   const setMessageOutput = useChatStore((state) => state.setMessageOutput);
@@ -432,7 +432,6 @@ export function useChat() {
   const editMessageInStore = useChatStore((state) => state.editMessage);
 
   // Agents store
-  const activeInstructionId = useAgentsStore((s) => s.activeInstructionId);
   const activeSkillId = useAgentsStore((s) => s.activeSkillId);
   const activeAgentId = useAgentsStore((s) => s.activeAgentId);
   const userInstructions = useAgentsStore((s) => s.userInstructions);
@@ -447,7 +446,6 @@ export function useChat() {
   const systemPrompt = useMemo(
     () =>
       systemPromptFromState({
-        activeInstructionId,
         activeSkillId,
         activeAgentId,
         memoryEnabled,
@@ -455,15 +453,7 @@ export function useChat() {
         skills: agentSkills,
         customAgents: agentCustomAgents,
       }),
-    [
-      activeInstructionId,
-      activeSkillId,
-      activeAgentId,
-      memoryEnabled,
-      userInstructions,
-      agentSkills,
-      agentCustomAgents,
-    ],
+    [activeSkillId, activeAgentId, memoryEnabled, userInstructions, agentSkills, agentCustomAgents],
   );
 
   // Estimated tokens returned by recall calls in the latest completed turn.
@@ -820,8 +810,9 @@ export function useChat() {
 
       let lastError: unknown = null;
 
-      // Opencode Go requires x-opencode-session and its CORS allowlist does
-      // not include that header, so always route Go through the Rust proxy.
+      // Opencode Go (x-opencode-session) and Command Code
+      // (CommandCode-Session-Id) send custom session headers that CORS
+      // allowlists may reject, so always route them through the Rust proxy.
       // `createChatModel` applies the choice to the request itself; this flag
       // only shapes the error toast below.
       const useProxy = shouldUseProxy(context.provider);
@@ -873,6 +864,8 @@ export function useChat() {
             content: "",
             reasoning: undefined,
           });
+          // Drop any generated image attachments emitted during the discarded attempt.
+          clearMessageAttachments(conversationId, assistantMessage.id);
           // A retry restarts the count instead of duplicating it: the discarded
           // attempt's calls are no longer shown anywhere.
           resetMessageToolActivity(assistantMessage.id);
@@ -901,6 +894,19 @@ export function useChat() {
                 allowForgetting,
                 subagentBudget,
                 resolveSubagentRuntime,
+                onImageGenerated: (image) => {
+                  if (turnController.signal.aborted) {
+                    return;
+                  }
+
+                  addMessageAttachment(conversationId, assistantMessage.id, {
+                    id: image.id,
+                    name: image.name,
+                    type: image.mimeType,
+                    size: image.size,
+                    data: image.dataUrl,
+                  });
+                },
               });
           const hasTools = Object.keys(tools).length > 0;
 
@@ -1151,6 +1157,8 @@ export function useChat() {
     },
     [
       addMessage,
+      addMessageAttachment,
+      clearMessageAttachments,
       appendMessageContent,
       appendMessageReasoning,
       setMessageOutput,

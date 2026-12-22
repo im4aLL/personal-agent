@@ -46,7 +46,7 @@ export type SubagentRuntimeContext = {
 export type SubagentRunOptions = {
   /** Self-contained task written by the parent model. */
   task: string;
-  /** Source conversation, used for the Opencode Go session header. */
+  /** Source conversation, used for Opencode Go and Command Code session headers. */
   conversationId: string;
   /** Provider, model, thinking level, and system prompt inherited from the parent. */
   runtime: SubagentRuntimeContext;

@@ -114,7 +114,13 @@ export async function downloadBytes(
   return true;
 }
 
-function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
+/**
+ * Decodes a `data:` URL into raw bytes and its MIME type.
+ *
+ * @param dataUrl - Data URL string to decode.
+ * @returns Decoded bytes and MIME type, or `null` when malformed.
+ */
+export function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
   const match = /^data:(\w+\/[-+.\w]+)?(;base64)?,(.*)/i.exec(dataUrl);
   if (!match) return null;
 

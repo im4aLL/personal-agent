@@ -1,13 +1,22 @@
 import type { Tool } from "ai";
 import {
+  loadCreateImageApiKey,
+  loadCreateImageBaseUrl,
+  loadCreateImageDefaultSize,
+  loadCreateImageEnabled,
+  loadCreateImageModel,
   loadCreatePdfEnabled,
+  loadCreateSvgEnabled,
   loadDuckDuckGoSearchEnabled,
   loadGoogleSearchEnabled,
   loadMemoryEnabled,
 } from "#lib/config";
+import { isCommandCode } from "#lib/providers";
 import { SUBAGENT_DEPTH } from "#lib/subagent";
 import { getTursoConfig } from "#lib/turso";
+import { createImageTool } from "./create-image";
 import { createPdfTool } from "./create-pdf";
+import { createSvgTool } from "./create-svg";
 import { createDuckDuckGoSearchTool } from "./duckduckgo-search";
 import { createForgetTool } from "./forget";
 import { createGoogleSearchTool } from "./google-search";
@@ -67,6 +76,28 @@ export function buildEnabledTools(options: BuildEnabledToolsOptions): Record<str
 
   if (loadCreatePdfEnabled()) {
     tools.createPdf = createPdfTool();
+  }
+
+  if (loadCreateSvgEnabled() && options.onImageGenerated) {
+    tools.createSvg = createSvgTool({
+      onImageGenerated: options.onImageGenerated,
+    });
+  }
+
+  if (loadCreateImageEnabled() && options.onImageGenerated) {
+    const imageBaseUrl = loadCreateImageBaseUrl()?.trim() ?? "";
+    const imageApiKey = loadCreateImageApiKey()?.trim() ?? "";
+    const imageModel = loadCreateImageModel()?.trim() ?? "";
+
+    if (imageBaseUrl && imageApiKey && imageModel && !isCommandCode(imageBaseUrl)) {
+      tools.createImage = createImageTool({
+        baseUrl: imageBaseUrl,
+        apiKey: imageApiKey,
+        model: imageModel,
+        defaultSize: loadCreateImageDefaultSize(),
+        onImageGenerated: options.onImageGenerated,
+      });
+    }
   }
 
   // Memory tools are registered only when the master switch is on and Turso

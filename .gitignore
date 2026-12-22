@@ -40,3 +40,5 @@ pkgbuild/
 
 # Shareable Android APKs (built locally, attached to GitHub releases)
 release/
+
+tickets/
