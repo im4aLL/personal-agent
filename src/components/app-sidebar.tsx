@@ -135,6 +135,7 @@ function ConversationActivityIcon({
   );
 }
 
+/** Renders the application sidebar with conversation search, filters, and grouped history. */
 export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -535,51 +536,57 @@ export function AppSidebar() {
           </div>
         ))}
 
-        {!searchQuery.trim() &&
-          !selectedTag &&
-          monthGroups.map((mg) => {
-            const isOpen = expandedMonths.has(mg.label);
-            const loadedItems = monthConversations[mg.month] ?? [];
+        {!searchQuery.trim() && !selectedTag && monthGroups.length > 0 && (
+          <div className="flex flex-col">
+            {monthGroups.map((mg) => {
+              const isOpen = expandedMonths.has(mg.label);
+              const loadedItems = monthConversations[mg.month] ?? [];
 
-            return (
-              <Collapsible key={mg.month} open={isOpen} onOpenChange={() => toggleMonth(mg.label)}>
-                <SidebarGroup className="py-1">
-                  <CollapsibleTrigger asChild>
-                    <SidebarGroupLabel className="cursor-pointer hover:text-foreground">
-                      {mg.label}
-                      <span className="ml-auto flex items-center gap-1">
-                        <span className="text-muted-foreground text-[10px]">{mg.count}</span>
-                        <ChevronDownIcon
-                          className={`size-3.5 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
-                        />
-                      </span>
-                    </SidebarGroupLabel>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenu>
-                      {loadedItems.map((summary) => {
-                        const conversation = conversationById.get(summary.id);
-                        return conversation ? renderConversationItem(conversation) : null;
-                      })}
-                      {monthConversationLimits[mg.month]?.hasMore && (
-                        <SidebarMenuItem>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="w-full justify-start text-xs text-muted-foreground"
-                            disabled={monthsLoading.has(mg.month)}
-                            onClick={() => loadMoreMonthConversations(mg.month)}
-                          >
-                            {monthsLoading.has(mg.month) ? "Loading..." : "View more"}
-                          </Button>
-                        </SidebarMenuItem>
-                      )}
-                    </SidebarMenu>
-                  </CollapsibleContent>
-                </SidebarGroup>
-              </Collapsible>
-            );
-          })}
+              return (
+                <Collapsible
+                  key={mg.month}
+                  open={isOpen}
+                  onOpenChange={() => toggleMonth(mg.label)}
+                >
+                  <SidebarGroup className="py-0">
+                    <CollapsibleTrigger asChild>
+                      <SidebarGroupLabel className="cursor-pointer hover:text-foreground">
+                        {mg.label}
+                        <span className="ml-auto flex items-center gap-1">
+                          <span className="text-muted-foreground text-[10px]">{mg.count}</span>
+                          <ChevronDownIcon
+                            className={`size-3.5 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
+                          />
+                        </span>
+                      </SidebarGroupLabel>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="pb-2">
+                      <SidebarMenu>
+                        {loadedItems.map((summary) => {
+                          const conversation = conversationById.get(summary.id);
+                          return conversation ? renderConversationItem(conversation) : null;
+                        })}
+                        {monthConversationLimits[mg.month]?.hasMore && (
+                          <SidebarMenuItem>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="w-full justify-start text-xs text-muted-foreground"
+                              disabled={monthsLoading.has(mg.month)}
+                              onClick={() => loadMoreMonthConversations(mg.month)}
+                            >
+                              {monthsLoading.has(mg.month) ? "Loading..." : "View more"}
+                            </Button>
+                          </SidebarMenuItem>
+                        )}
+                      </SidebarMenu>
+                    </CollapsibleContent>
+                  </SidebarGroup>
+                </Collapsible>
+              );
+            })}
+          </div>
+        )}
 
         {isHistoryLoading && (
           <div className="flex items-center justify-center px-4 py-6 text-sm text-muted-foreground">
