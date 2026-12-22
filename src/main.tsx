@@ -1,3 +1,6 @@
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { TooltipProvider } from "#components/ui/tooltip";

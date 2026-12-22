@@ -364,7 +364,7 @@ export function Markdown({ children, className }: MarkdownProps) {
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm prose-h4:text-sm prose-hr:my-2 prose-hr:border-0",
+        "prose prose-sm dark:prose-invert w-full min-w-0 max-w-full break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm prose-h4:text-sm prose-hr:my-2 prose-hr:border-0",
         className,
       )}
     >
@@ -377,7 +377,7 @@ export function Markdown({ children, className }: MarkdownProps) {
           },
           table({ children }) {
             return (
-              <div className="my-3 max-w-full overflow-x-auto">
+              <div className="my-3 w-full min-w-0 max-w-full overflow-x-auto">
                 <table className="my-0">{children}</table>
               </div>
             );
