@@ -16,7 +16,7 @@ import type { GeneratedImagePayload } from "./create-image.types";
  * flags travel independently.
  */
 export type BuildEnabledToolsOptions = {
-  /** Source conversation id, used by scoped memory tools and the Opencode Go session header. */
+  /** Source conversation id, used by scoped memory tools and Opencode Go and Command Code session headers. */
   conversationId?: string | null;
   /** Source conversation title shown in the subagent approval dialog. */
   conversationTitle?: string;

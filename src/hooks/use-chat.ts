@@ -810,8 +810,9 @@ export function useChat() {
 
       let lastError: unknown = null;
 
-      // Opencode Go requires x-opencode-session and its CORS allowlist does
-      // not include that header, so always route Go through the Rust proxy.
+      // Opencode Go (x-opencode-session) and Command Code
+      // (CommandCode-Session-Id) send custom session headers that CORS
+      // allowlists may reject, so always route them through the Rust proxy.
       // `createChatModel` applies the choice to the request itself; this flag
       // only shapes the error toast below.
       const useProxy = shouldUseProxy(context.provider);

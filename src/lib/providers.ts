@@ -35,6 +35,7 @@ export type TestConnectionResult = {
 };
 
 export const OPENCODE_SESSION_HEADER = "x-opencode-session";
+export const COMMANDCODE_SESSION_HEADER = "CommandCode-Session-Id";
 
 const GEMINI_BASE_URL_MARKER = "generativelanguage.googleapis.com";
 const COMMANDCODE_BASE_URL_MARKER = "commandcode.ai";
@@ -74,23 +75,41 @@ export function isGeminiProvider(baseUrl: string): boolean {
  * @returns `true` when the URL matches `commandcode.ai`.
  */
 export function isCommandCode(baseUrl: string): boolean {
-  return baseUrl.toLowerCase().includes(COMMANDCODE_BASE_URL_MARKER);
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return (
+      hostname === COMMANDCODE_BASE_URL_MARKER ||
+      hostname.endsWith(`.${COMMANDCODE_BASE_URL_MARKER}`)
+    );
+  } catch {
+    return false;
+  }
 }
 
+/**
+ * Reports whether requests for a provider should go through the Rust proxy.
+ *
+ * @param provider - Provider connection mode and base URL.
+ * @returns `true` for proxy mode, Opencode Go, or Command Code endpoints.
+ */
 export function shouldUseProxy(provider: {
   baseUrl: string;
   connectionMode: ConnectionMode;
 }): boolean {
-  return provider.connectionMode === "proxy" || isOpencodeGo(provider.baseUrl);
+  return (
+    provider.connectionMode === "proxy" ||
+    isOpencodeGo(provider.baseUrl) ||
+    isCommandCode(provider.baseUrl)
+  );
 }
 
-export function buildOpencodeGoHeaders(
-  baseUrl: string,
-  conversationId: string,
-): Record<string, string> {
-  return buildRequestHeaders(baseUrl, conversationId);
-}
-
+/**
+ * Builds request headers for an LLM call, adding provider session headers when applicable.
+ *
+ * @param baseUrl - Provider base URL.
+ * @param conversationId - Optional conversation id used to scope session headers.
+ * @returns Headers to attach to the outgoing LLM request.
+ */
 export function buildRequestHeaders(
   baseUrl: string,
   conversationId?: string,
@@ -101,6 +120,10 @@ export function buildRequestHeaders(
 
   if (conversationId && isOpencodeGo(baseUrl)) {
     headers[OPENCODE_SESSION_HEADER] = conversationId;
+  }
+
+  if (conversationId && isCommandCode(baseUrl)) {
+    headers[COMMANDCODE_SESSION_HEADER] = conversationId;
   }
 
   return headers;
@@ -161,6 +184,13 @@ function buildModelsUrl(baseUrl: string): string {
   return `${normalized}/models`;
 }
 
+/**
+ * Builds headers for un-scoped `/models` requests without any session header.
+ *
+ * @param baseUrl - Provider base URL.
+ * @param apiKey - Optional bearer API key.
+ * @returns Headers for `/models` discovery and connection checks.
+ */
 function buildAuthHeaders(baseUrl: string, apiKey: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -172,8 +202,9 @@ function buildAuthHeaders(baseUrl: string, apiKey: string): Record<string, strin
   }
 
   // /models is a plain GET with no conversation scope, so only the
-  // User-Agent (never x-opencode-session) goes along. baseUrl is unused
-  // beyond keeping the call sites explicit about which provider is queried.
+  // User-Agent (never x-opencode-session or CommandCode-Session-Id) goes
+  // along. baseUrl is unused beyond keeping the call sites explicit about
+  // which provider is queried.
   void baseUrl;
 
   return headers;
