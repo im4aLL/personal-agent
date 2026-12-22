@@ -9,6 +9,40 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https: http:; img-src 'self' data: https:; font-src 'self';"
     />
     <title>Personal Agent</title>
+    <script>
+      (() => {
+        try {
+          const darkThemes = new Set([
+            "merino-dark",
+            "cobalt-foundry",
+            "misty-forest",
+            "charcoal-atelier",
+            "velvet-dusk",
+            "petrol-lagoon",
+            "ember-hollow",
+            "nocturne-rose",
+            "static-noir",
+          ]);
+          const root = document.documentElement;
+          const colorTheme = window.localStorage.getItem("personal-agent:color-theme");
+          if (colorTheme && darkThemes.has(colorTheme)) {
+            root.setAttribute("data-theme", colorTheme);
+            root.classList.add("dark");
+            return;
+          }
+          const storedMode = window.localStorage.getItem("personal-agent-theme");
+          const mode =
+            storedMode === "light" || storedMode === "dark" || storedMode === "system"
+              ? storedMode
+              : "system";
+          root.classList.add(mode);
+          if (mode === "system") {
+            const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+            root.classList.add(isDark ? "dark" : "light");
+          }
+        } catch {}
+      })();
+    </script>
   </head>
 
   <body>

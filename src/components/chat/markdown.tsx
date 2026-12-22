@@ -28,7 +28,7 @@ function nodeToText(node: ReactNode): string {
 
 const LANGUAGE_RE = /language-([\w+-]+)/;
 
-/** Renders a fenced code block with language label and copy button. */
+/** Renders a fenced code block with a hover-revealed language label and copy button. */
 function CodeBlock({ children, className }: { children: ReactNode; className?: string }) {
   const [copied, setCopied] = useState(false);
   const language = LANGUAGE_RE.exec(className ?? "")?.[1];
@@ -47,19 +47,13 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
 
   return (
     <div className="relative group/code my-2 max-w-full rounded-lg overflow-hidden bg-popover">
-      <div className="flex items-center justify-between px-3 py-1 bg-muted/70">
-        <span className="text-xs text-muted-foreground font-mono">{language ?? "text"}</span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Copy code"
-          onClick={handleCopy}
-          className="opacity-60 hover:opacity-100 group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
-        >
+      <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-md bg-popover/85 px-1.5 py-0.5 backdrop-blur-sm opacity-0 transition-opacity group-hover/code:opacity-100 group-focus-within/code:opacity-100 pointer-coarse:opacity-100">
+        <span className="text-[11px] text-muted-foreground font-mono">{language ?? "text"}</span>
+        <Button variant="ghost" size="icon-xs" aria-label="Copy code" onClick={handleCopy}>
           {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
         </Button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-3 text-xs bg-transparent not-prose">
+      <pre className="max-w-full overflow-x-auto p-3 text-[13px] leading-relaxed bg-transparent not-prose">
         <code className={cn(className, "font-mono")}>{children}</code>
       </pre>
     </div>
@@ -370,7 +364,7 @@ export function Markdown({ children, className }: MarkdownProps) {
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-hr:my-2",
+        "prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-h1:text-base prose-h2:text-[15px] prose-h3:text-sm prose-h4:text-sm prose-hr:my-2 prose-hr:border-0",
         className,
       )}
     >

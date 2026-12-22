@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "highlight.js/styles/github.css";
 @import "./styles/highlight-dark.css";
+@import "./styles/themes.css";
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
@@ -151,7 +152,7 @@
 /* hr and table dividers derive from the bubble text color so they stay
    visible on bubble backgrounds in both light and dark mode. The theme
    --border color matches the bubble fill in dark mode, making it invisible. */
-.prose :is(hr, thead, tbody tr, tfoot) {
+.prose :is(thead, tbody tr, tfoot) {
   border-color: color-mix(in oklab, currentColor 10%, transparent);
 }
 
@@ -159,4 +160,10 @@
    which glues a table to its header. Restore breathing room. */
 .prose :is(h1, h2, h3, h4, h5, h6) + table {
   margin-top: 1rem;
+}
+
+.dark .prose-invert {
+  --tw-prose-invert-body: color-mix(in oklab, var(--foreground) 70%, transparent);
+  --tw-prose-invert-headings: color-mix(in oklab, var(--foreground) 82%, transparent);
+  --tw-prose-invert-bold: color-mix(in oklab, var(--foreground) 82%, transparent);
 }

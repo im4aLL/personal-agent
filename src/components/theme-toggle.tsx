@@ -8,10 +8,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu";
+import { DEFAULT_COLOR_THEME, isDarkOnlyColorTheme } from "#lib/themes";
 import { useTheme } from "./theme-provider";
+import type { Theme } from "./theme-provider.types";
 
+/**
+ * Sidebar dropdown to switch between light, dark, and system modes.
+ */
 export function ThemeToggle() {
-  const { setTheme } = useTheme();
+  const { colorTheme, setColorTheme, setTheme } = useTheme();
+
+  /**
+   * Switches mode and resets dark-only color themes to Default for Light/System.
+   */
+  const handleSelectMode = (mode: Theme) => {
+    if (mode !== "dark" && isDarkOnlyColorTheme(colorTheme)) {
+      setColorTheme(DEFAULT_COLOR_THEME);
+    }
+    setTheme(mode);
+  };
 
   return (
     <DropdownMenu>
@@ -22,15 +37,15 @@ export function ThemeToggle() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme("light")}>
+        <DropdownMenuItem onClick={() => handleSelectMode("light")}>
           <Sun className="size-4" />
           <span>Light</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("dark")}>
+        <DropdownMenuItem onClick={() => handleSelectMode("dark")}>
           <Moon className="size-4" />
           <span>Dark</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("system")}>
+        <DropdownMenuItem onClick={() => handleSelectMode("system")}>
           <Monitor className="size-4" />
           <span>System</span>
         </DropdownMenuItem>

@@ -1,3 +1,6 @@
+import { DEFAULT_COLOR_THEME, isColorThemeId } from "./themes";
+import type { ColorThemeId } from "./themes.types";
+
 const DEFAULT_MODEL_STORAGE_KEY = "personal-agent:default-model";
 const OLD_MODEL_STORAGE_KEY = "personal-agent:selected-model";
 const DISABLED_MODELS_STORAGE_KEY = "personal-agent:disabled-models";
@@ -23,6 +26,7 @@ export const ALLOW_FORGETTING_KEY = "personal-agent:allow-forgetting";
 export const ALLOW_SUBAGENTS_KEY = "personal-agent:allow-subagents";
 export const TAVILY_API_KEY_KEY = "personal-agent:tavily-api-key";
 export const CHAT_FIXED_WIDTH_KEY = "personal-agent:chat-fixed-width";
+export const COLOR_THEME_KEY = "personal-agent:color-theme";
 
 export type StoredModelSelection = {
   providerId: string;
@@ -570,4 +574,23 @@ export function loadChatFixedWidth(): boolean {
 
 export function saveChatFixedWidth(enabled: boolean): void {
   saveBooleanFlag(CHAT_FIXED_WIDTH_KEY, enabled);
+}
+
+/**
+ * Reads the selected color theme from localStorage.
+ *
+ * @returns Stored valid color theme id, or `DEFAULT_COLOR_THEME` when unset or invalid.
+ */
+export function loadColorTheme(): ColorThemeId {
+  const raw = loadStringValue(COLOR_THEME_KEY);
+  return isColorThemeId(raw) ? raw : DEFAULT_COLOR_THEME;
+}
+
+/**
+ * Persists the selected color theme to localStorage.
+ *
+ * @param colorTheme - Color theme id to store.
+ */
+export function saveColorTheme(colorTheme: ColorThemeId): void {
+  saveStringValue(COLOR_THEME_KEY, colorTheme);
 }

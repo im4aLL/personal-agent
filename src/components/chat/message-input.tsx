@@ -1123,7 +1123,7 @@ export function MessageInput() {
     isGenerating && canSend && !isCompacting && (value.trim().length > 0 || hasAttachments);
 
   return (
-    <div className="border-t bg-background px-3 py-2">
+    <div className="bg-background px-3 py-2">
       <div className={cn(fixedWidth && "max-w-[896px] mx-auto")}>
         <QueuedMessages
           messages={queuedMessages}
