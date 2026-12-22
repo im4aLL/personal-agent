@@ -19,7 +19,7 @@ are not covered here.
 
 ## 0. Version bump checklist
 
-Keep these in sync before building (currently `1.11.0` except PKGBUILD):
+Keep these in sync before building (currently `1.12.0` except PKGBUILD):
 
 | File | Field |
 | --- | --- |

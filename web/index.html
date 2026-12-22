@@ -41,7 +41,7 @@
       href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=1.15.0" />
+    <link rel="stylesheet" href="styles.css?v=1.16.0" />
     <script>
       (function () {
         try {
@@ -55,7 +55,7 @@
         document.documentElement.classList.add("m-enter");
       })();
     </script>
-    <script src="main.js?v=1.15.0" defer></script>
+    <script src="main.js?v=1.16.0" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -304,6 +304,7 @@
             <li class="chip">Ollama</li>
             <li class="chip">LM Studio</li>
             <li class="chip">Opencode Go</li>
+            <li class="chip">CommandCode</li>
             <li class="chip chip--wide">Any OpenAI-compatible endpoint</li>
           </ul>
         </div>
@@ -554,6 +555,98 @@
                 <p class="card__text">
                   A focused nested run takes the self-contained task and reports back. Every spawn
                   asks first.
+                </p>
+              </div>
+            </article>
+
+            <article class="card card--half">
+              <div class="card__screen media" aria-hidden="true">
+                <div class="media__head">
+                  <span class="media__tool">createSvg</span>
+                  <span class="media__file">architecture.svg</span>
+                  <span class="media__badge">inline</span>
+                </div>
+                <div class="media__canvas">
+                  <span class="media__node">Client</span>
+                  <span class="media__line"></span>
+                  <span class="media__node media__node--accent">Proxy</span>
+                  <span class="media__line"></span>
+                  <span class="media__node">Provider</span>
+                </div>
+                <div class="media__actions">
+                  <span class="mini-chip">Lightbox</span>
+                  <span class="mini-chip">Download SVG</span>
+                  <span class="mini-chip">Download PNG</span>
+                </div>
+              </div>
+              <div class="card__body">
+                <h3 class="card__title">Image and SVG creation</h3>
+                <p class="card__text">
+                  Tool-capable models generate images or clean inline SVGs right in the thread,
+                  with a full-size lightbox and one-click SVG or PNG download.
+                </p>
+              </div>
+            </article>
+
+            <article class="card card--half">
+              <div class="card__screen themes" aria-hidden="true">
+                <div class="themes__grid">
+                  <div class="themes__swatch themes__swatch--active">
+                    <span class="themes__dots">
+                      <i style="background: #0c0e11"></i>
+                      <i style="background: #111419"></i>
+                      <i style="background: #3485fa"></i>
+                    </span>
+                    <span>Merino Dark</span>
+                  </div>
+                  <div class="themes__swatch">
+                    <span class="themes__dots">
+                      <i style="background: #10151c"></i>
+                      <i style="background: #151c26"></i>
+                      <i style="background: #4fa8ff"></i>
+                    </span>
+                    <span>Cobalt Foundry</span>
+                  </div>
+                  <div class="themes__swatch">
+                    <span class="themes__dots">
+                      <i style="background: #131a16"></i>
+                      <i style="background: #18211c"></i>
+                      <i style="background: #9dc2a0"></i>
+                    </span>
+                    <span>Misty Forest</span>
+                  </div>
+                  <div class="themes__swatch">
+                    <span class="themes__dots">
+                      <i style="background: #161616"></i>
+                      <i style="background: #1d1c1b"></i>
+                      <i style="background: #e66543"></i>
+                    </span>
+                    <span>Charcoal Atelier</span>
+                  </div>
+                  <div class="themes__swatch">
+                    <span class="themes__dots">
+                      <i style="background: #171122"></i>
+                      <i style="background: #1d162b"></i>
+                      <i style="background: #c9a1f0"></i>
+                    </span>
+                    <span>Velvet Dusk</span>
+                  </div>
+                  <div class="themes__swatch">
+                    <span class="themes__dots">
+                      <i style="background: #0c1618"></i>
+                      <i style="background: #111e21"></i>
+                      <i style="background: #35d0c0"></i>
+                    </span>
+                    <span>Petrol Lagoon</span>
+                  </div>
+                </div>
+                <p class="themes__foot">Default (Light / Dark / System) + 9 dark palettes</p>
+              </div>
+              <div class="card__body">
+                <h3 class="card__title">Ten curated themes</h3>
+                <p class="card__text">
+                  Pick Light, Dark, System, or nine dark color palettes in Settings. Instant
+                  preview with zero flash on reload.
                 </p>
               </div>
             </article>
@@ -1136,7 +1229,7 @@
               <div class="release__mark" aria-hidden="true">
                 <img src="assets/logo.svg" alt="" width="64" height="64" loading="lazy" decoding="async" />
               </div>
-              <p class="release__version">v1.11.0</p>
+              <p class="release__version">v1.12.0</p>
               <p class="release__label">Latest release</p>
               <p class="release__text">
                 Free and MIT licensed. Download the build for your platform, or compile it

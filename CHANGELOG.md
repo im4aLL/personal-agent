@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.12.0
+
+### Features
+- Add `createImage` and `createSvg` agent tools: tool-capable models can generate images via a configurable provider in Settings > Tool and create sanitized inline SVG previews with one-click SVG and PNG downloads (`b3a11e0`)
+- Add 9 curated dark color themes (Merino Dark, Cobalt Foundry, Misty Forest, Charcoal Atelier, Velvet Dusk, Petrol Lagoon, Ember Hollow, Nocturne Rose, and Static Noir) alongside Default Light/Dark/System mode in Settings > Appearance, persisted in `localStorage` with pre-paint application (`b1eb4cf`)
+- Add inline conversation title editing in the chat header, a responsive header action menu, and a full-size image lightbox for message attachments (`7f98422`)
+- Add a global `Cmd/Ctrl+K` shortcut to focus sidebar search and a theme toggle in the sidebar (`860c978`)
+- Add a GitHub Actions release workflow for multi-platform builds (`.github/workflows/release.yml`) (`db998d0`)
+
+### Fixes
+- Report an empty-response error when a completed stream produces no text instead of leaving an empty assistant bubble (`ab15fdc`)
+- Route `commandcode.ai` provider requests through the Rust proxy and send a per-conversation `CommandCode-Session-Id` header (`98be82d`)
+- Fix horizontal overflow in markdown tables and the message list (`2fe8ca2`)
+
+### Improvements
+- Remove the 8-step tool-call cap per turn so multi-step tool runs can complete without artificial limits (`ab15fdc`)
+- Auto-activate user instructions by default and allow enabling or disabling multiple instructions independently (`838a31e`)
+- Improve chat screen layout density and visible content area, enable macOS overlay titlebar, and tighten sidebar item and collapsed date-group spacing (`9d532b3`, `014fdd2`, `139aba2`)
+- Bundle IBM Plex Mono for code blocks and polish sidebar search, settings, and accessibility (`2fe8ca2`, `860c978`)
+
 ## 1.11.0
 
 ### Features
