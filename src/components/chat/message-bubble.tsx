@@ -25,6 +25,7 @@ import type { Message } from "#lib/types/chat";
 import { cn } from "#lib/utils";
 import { useChatStore } from "#store/chat";
 import { Markdown } from "./markdown";
+import { AssistantMessageAttachments } from "./message-attachments";
 import { ThinkingBlock } from "./thinking-block";
 import { ToolActivity } from "./tool-activity";
 
@@ -111,10 +112,7 @@ export function MessageBubble({
   }
 
   async function handleDownload() {
-    const timestamp = new Date(message.createdAt)
-      .toISOString()
-      .replace(/[:.]/g, "-")
-      .slice(0, 19);
+    const timestamp = new Date(message.createdAt).toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const filename = `response-${timestamp}`;
     try {
       const saved = await downloadString(message.content, filename, "text/markdown");
@@ -219,6 +217,9 @@ export function MessageBubble({
                     </div>
                   ))}
                 </div>
+              )}
+              {!isUser && message.attachments && message.attachments.length > 0 && (
+                <AssistantMessageAttachments attachments={message.attachments} />
               )}
               <Markdown className={cn("[&_p:last-child]:mb-0", isUser && "prose-invert")}>
                 {message.content}

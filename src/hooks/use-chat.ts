@@ -415,6 +415,8 @@ export function useChat() {
   const selectedModel = useChatStore((state) => state.selectedModel);
   const disabledModels = useChatStore((state) => state.disabledModels);
   const addMessage = useChatStore((state) => state.addMessage);
+  const addMessageAttachment = useChatStore((state) => state.addMessageAttachment);
+  const clearMessageAttachments = useChatStore((state) => state.clearMessageAttachments);
   const appendMessageContent = useChatStore((state) => state.appendMessageContent);
   const appendMessageReasoning = useChatStore((state) => state.appendMessageReasoning);
   const setMessageOutput = useChatStore((state) => state.setMessageOutput);
@@ -861,6 +863,8 @@ export function useChat() {
             content: "",
             reasoning: undefined,
           });
+          // Drop any generated image attachments emitted during the discarded attempt.
+          clearMessageAttachments(conversationId, assistantMessage.id);
           // A retry restarts the count instead of duplicating it: the discarded
           // attempt's calls are no longer shown anywhere.
           resetMessageToolActivity(assistantMessage.id);
@@ -889,6 +893,19 @@ export function useChat() {
                 allowForgetting,
                 subagentBudget,
                 resolveSubagentRuntime,
+                onImageGenerated: (image) => {
+                  if (turnController.signal.aborted) {
+                    return;
+                  }
+
+                  addMessageAttachment(conversationId, assistantMessage.id, {
+                    id: image.id,
+                    name: image.name,
+                    type: image.mimeType,
+                    size: image.size,
+                    data: image.dataUrl,
+                  });
+                },
               });
           const hasTools = Object.keys(tools).length > 0;
 
@@ -1139,6 +1156,8 @@ export function useChat() {
     },
     [
       addMessage,
+      addMessageAttachment,
+      clearMessageAttachments,
       appendMessageContent,
       appendMessageReasoning,
       setMessageOutput,

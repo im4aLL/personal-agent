@@ -8,6 +8,13 @@ export const FETCH_ENABLED_KEY = "personal-agent:fetch-enabled";
 export const GOOGLE_SEARCH_ENABLED_KEY = "personal-agent:google-search-enabled";
 export const DUCKDUCKGO_SEARCH_ENABLED_KEY = "personal-agent:duckduckgo-search-enabled";
 export const CREATE_PDF_ENABLED_KEY = "personal-agent:create-pdf-enabled";
+export const CREATE_SVG_ENABLED_KEY = "personal-agent:create-svg-enabled";
+export const CREATE_IMAGE_ENABLED_KEY = "personal-agent:create-image-enabled";
+export const CREATE_IMAGE_BASE_URL_KEY = "personal-agent:create-image-base-url";
+export const CREATE_IMAGE_API_KEY_KEY = "personal-agent:create-image-api-key";
+export const CREATE_IMAGE_MODEL_KEY = "personal-agent:create-image-model";
+export const CREATE_IMAGE_DEFAULT_SIZE_KEY = "personal-agent:create-image-default-size";
+export const DEFAULT_CREATE_IMAGE_SIZE = "1024x1024";
 export const MEMORY_ENABLED_KEY = "personal-agent:memory-enabled";
 export const SHORT_TERM_MEMORY_ENABLED_KEY = "personal-agent:short-term-memory-enabled";
 export const LONG_TERM_MEMORY_ENABLED_KEY = "personal-agent:long-term-memory-enabled";
@@ -255,6 +262,178 @@ export function loadCreatePdfEnabled(): boolean {
 
 export function saveCreatePdfEnabled(enabled: boolean): void {
   saveBooleanFlag(CREATE_PDF_ENABLED_KEY, enabled);
+}
+
+/**
+ * Reads whether the `createSvg` tool is enabled in Settings > Tool.
+ *
+ * @returns `true` when SVG creation is enabled.
+ */
+export function loadCreateSvgEnabled(): boolean {
+  return loadBooleanFlag(CREATE_SVG_ENABLED_KEY);
+}
+
+/**
+ * Persists whether the `createSvg` tool is enabled.
+ *
+ * @param enabled - Whether SVG creation is enabled.
+ */
+export function saveCreateSvgEnabled(enabled: boolean): void {
+  saveBooleanFlag(CREATE_SVG_ENABLED_KEY, enabled);
+}
+
+/**
+ * Reads a raw string value from localStorage.
+ *
+ * @param key - Storage key to read.
+ * @returns Stored string, or `null` when unavailable or absent.
+ */
+function loadStringValue(key: string): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists a raw string value to localStorage.
+ *
+ * @param key - Storage key to write.
+ * @param value - Value to store.
+ */
+function saveStringValue(key: string, value: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/**
+ * Removes a key from localStorage.
+ *
+ * @param key - Storage key to remove.
+ */
+function removeStorageKey(key: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/**
+ * Reads whether the `createImage` tool is enabled in Settings > Tool.
+ *
+ * @returns `true` when image creation is enabled.
+ */
+export function loadCreateImageEnabled(): boolean {
+  return loadBooleanFlag(CREATE_IMAGE_ENABLED_KEY);
+}
+
+/**
+ * Persists whether the `createImage` tool is enabled.
+ *
+ * @param enabled - Whether image creation is enabled.
+ */
+export function saveCreateImageEnabled(enabled: boolean): void {
+  saveBooleanFlag(CREATE_IMAGE_ENABLED_KEY, enabled);
+}
+
+/**
+ * Reads the configured base URL for the `createImage` endpoint.
+ *
+ * @returns Stored base URL, or `null` when unset.
+ */
+export function loadCreateImageBaseUrl(): string | null {
+  return loadStringValue(CREATE_IMAGE_BASE_URL_KEY);
+}
+
+/**
+ * Persists the base URL for the `createImage` endpoint.
+ *
+ * @param baseUrl - OpenAI-compatible API base URL.
+ */
+export function saveCreateImageBaseUrl(baseUrl: string): void {
+  saveStringValue(CREATE_IMAGE_BASE_URL_KEY, baseUrl);
+}
+
+/**
+ * Reads the configured API key for the `createImage` endpoint.
+ *
+ * @returns Stored API key, or `null` when unset.
+ */
+export function loadCreateImageApiKey(): string | null {
+  return loadStringValue(CREATE_IMAGE_API_KEY_KEY);
+}
+
+/**
+ * Persists the API key for the `createImage` endpoint.
+ *
+ * @param apiKey - Bearer API key for the image generation endpoint.
+ */
+export function saveCreateImageApiKey(apiKey: string): void {
+  saveStringValue(CREATE_IMAGE_API_KEY_KEY, apiKey);
+}
+
+/**
+ * Reads the configured model identifier for the `createImage` tool.
+ *
+ * @returns Stored model id, or `null` when unset.
+ */
+export function loadCreateImageModel(): string | null {
+  return loadStringValue(CREATE_IMAGE_MODEL_KEY);
+}
+
+/**
+ * Persists the model identifier for the `createImage` tool.
+ *
+ * @param model - Model id supporting `/images/generations`.
+ */
+export function saveCreateImageModel(model: string): void {
+  saveStringValue(CREATE_IMAGE_MODEL_KEY, model);
+}
+
+/**
+ * Reads the optional default size for the `createImage` tool.
+ *
+ * @returns Stored size string, or `DEFAULT_CREATE_IMAGE_SIZE` when unset.
+ */
+export function loadCreateImageDefaultSize(): string {
+  const stored = loadStringValue(CREATE_IMAGE_DEFAULT_SIZE_KEY);
+  return stored?.trim() ? stored.trim() : DEFAULT_CREATE_IMAGE_SIZE;
+}
+
+/**
+ * Persists the optional default size for the `createImage` tool.
+ *
+ * @param size - Image dimensions string (for example `1024x1024`).
+ */
+export function saveCreateImageDefaultSize(size: string): void {
+  saveStringValue(CREATE_IMAGE_DEFAULT_SIZE_KEY, size);
+}
+
+/**
+ * Clears all stored `createImage` endpoint credentials and settings.
+ */
+export function clearCreateImageConfig(): void {
+  removeStorageKey(CREATE_IMAGE_BASE_URL_KEY);
+  removeStorageKey(CREATE_IMAGE_API_KEY_KEY);
+  removeStorageKey(CREATE_IMAGE_MODEL_KEY);
+  removeStorageKey(CREATE_IMAGE_DEFAULT_SIZE_KEY);
 }
 
 export function loadMemoryEnabled(): boolean {

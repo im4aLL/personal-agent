@@ -150,7 +150,8 @@ const TOKEN_MEMO_LIMIT = 2000;
 const tokenMemo = new Map<string, TokenMemoEntry>();
 
 function estimateMessageTokens(message: Message): number {
-  const attachmentTokens = estimateAttachmentTokens(message.attachments);
+  const attachmentTokens =
+    message.role === "user" ? estimateAttachmentTokens(message.attachments) : 0;
   const cached = tokenMemo.get(message.id);
 
   if (

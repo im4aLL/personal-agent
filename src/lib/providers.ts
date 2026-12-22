@@ -37,6 +37,7 @@ export type TestConnectionResult = {
 export const OPENCODE_SESSION_HEADER = "x-opencode-session";
 
 const GEMINI_BASE_URL_MARKER = "generativelanguage.googleapis.com";
+const COMMANDCODE_BASE_URL_MARKER = "commandcode.ai";
 
 const APP_VERSION =
   typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "dev";
@@ -64,6 +65,16 @@ export function isOpencodeGo(baseUrl: string): boolean {
  */
 export function isGeminiProvider(baseUrl: string): boolean {
   return baseUrl.includes(GEMINI_BASE_URL_MARKER);
+}
+
+/**
+ * Reports whether a provider URL targets Command Code.
+ *
+ * @param baseUrl - Provider base URL.
+ * @returns `true` when the URL matches `commandcode.ai`.
+ */
+export function isCommandCode(baseUrl: string): boolean {
+  return baseUrl.toLowerCase().includes(COMMANDCODE_BASE_URL_MARKER);
 }
 
 export function shouldUseProxy(provider: {

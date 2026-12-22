@@ -31,6 +31,7 @@ import {
   truncateMessages,
 } from "#lib/turso-repository";
 import type {
+  Attachment,
   Conversation,
   ConversationSummary,
   Message,
@@ -132,6 +133,21 @@ export type ChatState = {
   ) => void;
   setConversationTags: (id: string, tags: string[]) => void;
   addMessage: (conversationId: string, message: Message) => void;
+  /**
+   * Attaches a generated or session-only file to a message in memory without mutating content or persisting to Turso.
+   *
+   * @param conversationId - Conversation owning the message.
+   * @param messageId - Message to attach to.
+   * @param attachment - Attachment payload to append.
+   */
+  addMessageAttachment: (conversationId: string, messageId: string, attachment: Attachment) => void;
+  /**
+   * Clears in-memory attachments on a message (for example before retrying a turn).
+   *
+   * @param conversationId - Conversation owning the message.
+   * @param messageId - Message whose attachments should be cleared.
+   */
+  clearMessageAttachments: (conversationId: string, messageId: string) => void;
   appendMessageContent: (conversationId: string, messageId: string, delta: string) => void;
   appendMessageReasoning: (conversationId: string, messageId: string, delta: string) => void;
   setMessageOutput: (
@@ -733,6 +749,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })),
       };
     });
+  },
+
+  addMessageAttachment: (conversationId, messageId, attachment) => {
+    set((state) => ({
+      conversations: updateConversation(state, conversationId, (conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === messageId
+            ? { ...message, attachments: [...(message.attachments ?? []), attachment] }
+            : message,
+        ),
+      })),
+    }));
+  },
+
+  clearMessageAttachments: (conversationId, messageId) => {
+    set((state) => ({
+      conversations: updateConversation(state, conversationId, (conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === messageId ? { ...message, attachments: undefined } : message,
+        ),
+      })),
+    }));
   },
 
   appendMessageContent: (conversationId, messageId, delta) => {

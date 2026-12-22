@@ -16,6 +16,8 @@ const TOOL_LABELS: Record<string, string> = {
   googleSearch: "Google search",
   duckduckgoSearch: "DuckDuckGo search",
   createPdf: "Create PDF",
+  createSvg: "Create SVG",
+  createImage: "Create image",
   remember: "Remember",
   recall: "Recall",
   forget: "Forget",
