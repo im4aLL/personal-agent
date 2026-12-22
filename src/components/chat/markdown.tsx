@@ -28,6 +28,7 @@ function nodeToText(node: ReactNode): string {
 
 const LANGUAGE_RE = /language-([\w+-]+)/;
 
+/** Renders a fenced code block with language label and copy button. */
 function CodeBlock({ children, className }: { children: ReactNode; className?: string }) {
   const [copied, setCopied] = useState(false);
   const language = LANGUAGE_RE.exec(className ?? "")?.[1];
@@ -45,8 +46,8 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
   };
 
   return (
-    <div className="relative group/code my-3 max-w-full rounded-lg overflow-hidden bg-popover">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-muted/70">
+    <div className="relative group/code my-2 max-w-full rounded-lg overflow-hidden bg-popover">
+      <div className="flex items-center justify-between px-3 py-1 bg-muted/70">
         <span className="text-xs text-muted-foreground font-mono">{language ?? "text"}</span>
         <Button
           variant="ghost"
@@ -58,7 +59,7 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
           {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
         </Button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-4 text-sm bg-transparent not-prose">
+      <pre className="max-w-full overflow-x-auto p-3 text-xs bg-transparent not-prose">
         <code className={cn(className, "font-mono")}>{children}</code>
       </pre>
     </div>
@@ -363,12 +364,13 @@ export function remarkSoftBreaks() {
   };
 }
 
+/** Renders Markdown message content with GFM, soft breaks, and syntax highlighting. */
 export function Markdown({ children, className }: MarkdownProps) {
   const formatted = useMemo(() => fenceUnfencedBlocks(children), [children]);
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert max-w-none break-words prose-headings:mt-5 prose-headings:mb-2 prose-hr:my-2",
+        "prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:mt-3.5 prose-headings:mb-1.5 prose-hr:my-2",
         className,
       )}
     >

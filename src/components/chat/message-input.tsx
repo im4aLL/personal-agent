@@ -278,7 +278,7 @@ function ModelSelector() {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-9 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-48 sm:flex-none"
+            className="h-7 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-48 sm:flex-none"
           >
             {isLoading ? <Loader2Icon className="size-3 shrink-0 animate-spin" /> : null}
             <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
@@ -348,7 +348,7 @@ function ThinkingSelector() {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-9 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-40 sm:flex-none"
+          className="h-7 min-w-0 flex-1 gap-1 px-2 text-xs sm:w-40 sm:flex-none"
         >
           <BrainIcon className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
@@ -394,7 +394,7 @@ function ActiveInstructionsIndicator({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-9 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
           aria-label={`${instructions.length} active ${label}`}
         >
           {instructions.length} {label}
@@ -695,6 +695,7 @@ function ContextUsageIndicator({
   );
 }
 
+/** Renders the chat message composer with attachments, selectors, and context indicator. */
 export function MessageInput() {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -1122,7 +1123,7 @@ export function MessageInput() {
     isGenerating && canSend && !isCompacting && (value.trim().length > 0 || hasAttachments);
 
   return (
-    <div className="border-t bg-background px-4 py-4">
+    <div className="border-t bg-background px-3 py-2">
       <div className={cn(fixedWidth && "max-w-[896px] mx-auto")}>
         <QueuedMessages
           messages={queuedMessages}
@@ -1143,7 +1144,7 @@ export function MessageInput() {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col rounded-2xl border bg-background p-2 transition-colors dark:bg-transparent",
+          "relative flex flex-col rounded-2xl border bg-background p-1.5 transition-colors dark:bg-transparent",
           fixedWidth && "max-w-[896px] mx-auto",
           isDragging && "border-primary bg-primary/5 ring-2 ring-primary/30 dark:bg-primary/10",
         )}
@@ -1157,7 +1158,7 @@ export function MessageInput() {
           </div>
         )}
         {hasActiveItems && (
-          <div className="flex flex-wrap gap-1.5 px-4 pb-3">
+          <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
             {activeSkillName && (
               <div className="inline-flex items-center gap-1 rounded-full border bg-accent/50 px-2.5 py-0.5 text-xs">
                 <SparklesIcon className="size-3 text-muted-foreground" />
@@ -1191,7 +1192,7 @@ export function MessageInput() {
           </div>
         )}
         {hasAttachments && (
-          <div className="flex flex-wrap gap-2 px-4 pb-3">
+          <div className="flex flex-wrap gap-2 px-2 pb-1.5">
             {attachments.map((attachment) => (
               <div
                 key={attachment.id}
@@ -1239,11 +1240,11 @@ export function MessageInput() {
             onPaste={handlePaste}
             rows={1}
             ref={textareaRef}
-            className="max-h-60 min-h-12 resize-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="max-h-60 min-h-9 resize-none border-0 bg-transparent px-3 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
             maxLength={MAX_MESSAGE_LENGTH}
             aria-label="Message input"
           />
-          <div className="flex items-center gap-1 p-1.5">
+          <div className="flex items-center gap-1 p-0.5">
             {/* Same gate as Submit: a Queue button that cannot submit is never rendered. */}
             {canQueue && (
               <Button
@@ -1279,7 +1280,7 @@ export function MessageInput() {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1 px-1 pt-2">
+        <div className="flex flex-wrap items-center gap-1 px-0.5 pt-1">
           <input
             ref={fileInputRef}
             type="file"
@@ -1291,11 +1292,11 @@ export function MessageInput() {
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             aria-label="Attach file"
             onClick={handleAttachClick}
           >
-            <PaperclipIcon className="size-4" />
+            <PaperclipIcon className="size-3.5" />
           </Button>
           <ModelSelector />
           <ThinkingSelector />

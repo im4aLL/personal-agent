@@ -19,6 +19,7 @@ interface MessageListProps {
   onForkFromMessage?: (messageId: string) => void;
 }
 
+/** Renders the scrollable list of messages for a conversation. */
 export function MessageList({ conversation, fixedWidth, onForkFromMessage }: MessageListProps) {
   const { retry, regenerate, editMessage, isGenerating } = useChat();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,7 +112,7 @@ export function MessageList({ conversation, fixedWidth, onForkFromMessage }: Mes
         onScroll={handleScroll}
         onWheel={handleUserScrollIntent}
         onTouchStart={handleUserScrollIntent}
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 pb-8"
+        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 pb-4"
       >
         <div className={cn("flex w-full flex-1 flex-col", fixedWidth && "max-w-[896px] mx-auto")}>
           {messages.map((message) => (

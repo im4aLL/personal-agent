@@ -10,8 +10,10 @@ import {
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu";
 import { Input } from "#components/ui/input";
-import { SidebarTrigger } from "#components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "#components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
+import { hasMacOSOverlayTitlebar } from "#lib/platform";
+import { cn } from "#lib/utils";
 import type { ChatHeaderProps } from "./chat-header.types";
 import { SessionUsageMeter } from "./session-usage-meter";
 import { TagEditor } from "./tag-editor";
@@ -36,6 +38,9 @@ export function ChatHeader({
   conversationId,
   lastTurnMessageId,
 }: ChatHeaderProps) {
+  const { isMobile, state: sidebarState } = useSidebar();
+  const overlayTitlebar = hasMacOSOverlayTitlebar();
+  const needsTrafficLightInset = overlayTitlebar && (isMobile || sidebarState === "collapsed");
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(title);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,9 +99,15 @@ export function ChatHeader({
   }
 
   return (
-    <header className="flex min-w-0 items-center gap-2 border-b px-4 py-3">
+    <header
+      data-tauri-drag-region={overlayTitlebar || undefined}
+      className={cn(
+        "flex h-10 min-w-0 items-center gap-2 border-b px-3 py-1.5",
+        needsTrafficLightInset && (isMobile ? "pl-20" : "pl-10"),
+      )}
+    >
       <SidebarTrigger className="shrink-0" />
-      <div className="min-w-0 flex-1">
+      <div data-tauri-drag-region={overlayTitlebar || undefined} className="min-w-0 flex-1">
         {isEditing ? (
           <Input
             ref={inputRef}
@@ -108,7 +119,7 @@ export function ChatHeader({
             className="h-7 max-w-md px-2 text-sm font-semibold"
           />
         ) : (
-          <h2 className="min-w-0">
+          <h2 data-tauri-drag-region={overlayTitlebar || undefined} className="min-w-0">
             <button
               type="button"
               onClick={startEditing}

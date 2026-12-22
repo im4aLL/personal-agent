@@ -2,7 +2,6 @@
 
 import {
   AlertCircleIcon,
-  BotIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
@@ -12,12 +11,10 @@ import {
   Loader2Icon,
   PencilIcon,
   RefreshCwIcon,
-  UserIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useShowMessageIcons } from "#components/show-message-icons-provider";
 import { Button } from "#components/ui/button";
 import { Textarea } from "#components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#components/ui/tooltip";
@@ -82,6 +79,7 @@ interface MessageBubbleProps {
   onFork?: () => void;
 }
 
+/** Renders a single chat message with content, metadata, and hover/focus actions. */
 export function MessageBubble({
   message,
   isGenerating = false,
@@ -93,7 +91,6 @@ export function MessageBubble({
   const isUser = message.role === "user";
   const isStreaming = message.status === "streaming";
   const isError = message.status === "error";
-  const { showMessageIcons } = useShowMessageIcons();
   // Per-message selector: only this bubble re-renders when its own turn calls
   // tools, so a streaming turn never re-renders the whole message list.
   const toolActivity = useChatStore((state) => state.messageToolActivity[message.id]);
@@ -172,17 +169,11 @@ export function MessageBubble({
   }
 
   return (
-    <div className={cn("flex gap-3 py-4", isUser ? "justify-end" : "justify-start")}>
-      {!isUser && showMessageIcons && (
-        <div className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground">
-          <BotIcon className="size-4" />
-        </div>
-      )}
-
+    <div className={cn("flex py-2", isUser ? "justify-end" : "justify-start")}>
       <div
         className={cn(
-          "group/message flex min-w-0 max-w-[85%] flex-col gap-1",
-          isUser ? "items-end" : "items-start",
+          "group/message flex min-w-0 flex-col gap-0.5",
+          isUser ? "max-w-[85%] items-end" : "w-full flex-1 items-start",
         )}
       >
         {isEditing && isUser ? (
@@ -210,11 +201,12 @@ export function MessageBubble({
           <>
             <div
               className={cn(
-                "relative min-w-0 max-w-full rounded-2xl px-4 py-3 cursor-text select-text",
+                "relative min-w-0 max-w-full cursor-text select-text",
                 isUser
-                  ? "bg-primary text-primary-foreground rounded-br-sm dark:bg-secondary-foreground/10 dark:text-secondary-foreground"
-                  : "bg-secondary text-secondary-foreground rounded-bl-sm",
-                isError && "border border-destructive/50 bg-destructive/10",
+                  ? "rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-primary-foreground dark:bg-secondary-foreground/10 dark:text-secondary-foreground"
+                  : "w-full",
+                isError &&
+                  "w-full rounded-xl border border-destructive/50 bg-destructive/10 px-3 py-2",
               )}
             >
               {isError && (
@@ -273,7 +265,12 @@ export function MessageBubble({
               {!isUser && message.attachments && message.attachments.length > 0 && (
                 <AssistantMessageAttachments attachments={message.attachments} />
               )}
-              <Markdown className={cn("[&_p:last-child]:mb-0", isUser && "prose-invert")}>
+              <Markdown
+                className={cn(
+                  "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+                  isUser && "prose-invert",
+                )}
+              >
                 {message.content}
               </Markdown>
               {isStreaming && (
@@ -284,144 +281,158 @@ export function MessageBubble({
               {message.error && <p className="mt-2 text-xs text-destructive">{message.error}</p>}
             </div>
 
-            {!isUser && message.model && (
-              <p className="text-xs text-muted-foreground">
-                {message.model.providerName} / {message.model.modelName}
-                {message.thinkingLevel && message.thinkingLevel !== "off"
-                  ? ` - Thinking: ${message.thinkingLevel}`
-                  : ""}
-              </p>
-            )}
-
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
-              <time
-                dateTime={new Date(message.createdAt).toISOString()}
-                title={formatFullTimestamp(message.createdAt)}
-              >
-                {formatMessageTime(message.createdAt)}
-              </time>
-              {message.editedAt && <span>Edited</span>}
-            </div>
-
             <div
               className={cn(
-                "flex items-center gap-0.5 opacity-0 transition-opacity",
-                "group-hover/message:opacity-100",
-                "group-focus-within/message:opacity-100",
-                "focus-within:opacity-100",
-                "pointer-coarse:opacity-100",
+                "flex min-h-6 w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground/80",
+                isUser ? "justify-end" : "justify-start",
               )}
             >
-              {isUser && onEdit && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Edit message"
-                      onClick={handleEditStart}
-                      disabled={isGenerating}
-                    >
-                      <PencilIcon className="size-3" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Edit</TooltipContent>
-                </Tooltip>
-              )}
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={copied ? "Copied" : "Copy message"}
-                    onClick={() => void handleCopy()}
+              {!isUser && (
+                <>
+                  <time
+                    dateTime={new Date(message.createdAt).toISOString()}
+                    title={formatFullTimestamp(message.createdAt)}
                   >
-                    {copied ? (
-                      <CheckIcon className="size-3 text-emerald-500" />
-                    ) : (
-                      <CopyIcon className="size-3" />
-                    )}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{copied ? "Copied" : "Copy"}</TooltipContent>
-              </Tooltip>
-
-              {!isUser && !isError && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Download as Markdown"
-                      onClick={handleDownload}
-                    >
-                      <DownloadIcon className="size-3" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Download .md</TooltipContent>
-                </Tooltip>
+                    {formatMessageTime(message.createdAt)}
+                  </time>
+                  {message.editedAt && <span>Edited</span>}
+                  {message.model && (
+                    <span className="truncate text-muted-foreground">
+                      {message.model.providerName} / {message.model.modelName}
+                      {message.thinkingLevel && message.thinkingLevel !== "off"
+                        ? ` - Thinking: ${message.thinkingLevel}`
+                        : ""}
+                    </span>
+                  )}
+                </>
               )}
 
-              {!isUser && isError && onRetry && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Retry generation"
-                      onClick={onRetry}
-                    >
-                      <RefreshCwIcon className="size-3" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Retry</TooltipContent>
-                </Tooltip>
-              )}
+              <div
+                className={cn(
+                  "flex items-center gap-0.5 pointer-events-none opacity-0 transition-opacity",
+                  "group-hover/message:pointer-events-auto group-hover/message:opacity-100",
+                  "group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100",
+                  "focus-within:pointer-events-auto focus-within:opacity-100",
+                  "pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
+                )}
+              >
+                {isUser && onEdit && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Edit message"
+                        onClick={handleEditStart}
+                        disabled={isGenerating}
+                      >
+                        <PencilIcon className="size-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Edit</TooltipContent>
+                  </Tooltip>
+                )}
 
-              {!isUser && !isError && onRegenerate && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label="Regenerate response"
-                      onClick={onRegenerate}
-                      disabled={isGenerating}
+                      aria-label={copied ? "Copied" : "Copy message"}
+                      onClick={() => void handleCopy()}
                     >
-                      <RefreshCwIcon className="size-3" />
+                      {copied ? (
+                        <CheckIcon className="size-3 text-emerald-500" />
+                      ) : (
+                        <CopyIcon className="size-3" />
+                      )}
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Regenerate</TooltipContent>
+                  <TooltipContent>{copied ? "Copied" : "Copy"}</TooltipContent>
                 </Tooltip>
-              )}
 
-              {onFork && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Fork conversation from here"
-                      onClick={onFork}
-                      disabled={isGenerating}
-                    >
-                      <GitForkIcon className="size-3" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Fork from here</TooltipContent>
-                </Tooltip>
+                {!isUser && !isError && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Download as Markdown"
+                        onClick={handleDownload}
+                      >
+                        <DownloadIcon className="size-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Download .md</TooltipContent>
+                  </Tooltip>
+                )}
+
+                {!isUser && isError && onRetry && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Retry generation"
+                        onClick={onRetry}
+                      >
+                        <RefreshCwIcon className="size-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Retry</TooltipContent>
+                  </Tooltip>
+                )}
+
+                {!isUser && !isError && onRegenerate && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Regenerate response"
+                        onClick={onRegenerate}
+                        disabled={isGenerating}
+                      >
+                        <RefreshCwIcon className="size-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Regenerate</TooltipContent>
+                  </Tooltip>
+                )}
+
+                {onFork && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Fork conversation from here"
+                        onClick={onFork}
+                        disabled={isGenerating}
+                      >
+                        <GitForkIcon className="size-3" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Fork from here</TooltipContent>
+                  </Tooltip>
+                )}
+              </div>
+
+              {isUser && (
+                <>
+                  <time
+                    dateTime={new Date(message.createdAt).toISOString()}
+                    title={formatFullTimestamp(message.createdAt)}
+                  >
+                    {formatMessageTime(message.createdAt)}
+                  </time>
+                  {message.editedAt && <span>Edited</span>}
+                </>
               )}
             </div>
           </>
         )}
       </div>
-
-      {isUser && showMessageIcons && (
-        <div className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground dark:bg-secondary-foreground/15 dark:text-secondary-foreground">
-          <UserIcon className="size-4" />
-        </div>
-      )}
 
       {previewImage && (
         <ImageLightbox

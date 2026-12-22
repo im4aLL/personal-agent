@@ -14,7 +14,9 @@
       {
         "title": "Personal Agent",
         "maximized": true,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {

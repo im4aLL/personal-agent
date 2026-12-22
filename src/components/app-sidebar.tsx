@@ -27,6 +27,7 @@ import {
 } from "#components/ui/dialog";
 import { Input } from "#components/ui/input";
 import { abortConversationTurn } from "#hooks/chat-stream-lifecycle";
+import { hasMacOSOverlayTitlebar } from "#lib/platform";
 import { searchConversations } from "#lib/turso-repository";
 import type { Conversation, ConversationSummary } from "#lib/types/chat";
 import { cn } from "#lib/utils";
@@ -508,9 +509,14 @@ export function AppSidebar() {
     setDeleteTarget(null);
   }
 
+  const overlayTitlebar = hasMacOSOverlayTitlebar();
+
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
+      <SidebarHeader
+        data-tauri-drag-region={overlayTitlebar || undefined}
+        className={cn(overlayTitlebar && "pt-7")}
+      >
         <Link
           to="/"
           className="flex items-center gap-2 px-2 py-1 group-data-[collapsible=icon]:justify-center"

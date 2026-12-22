@@ -23,7 +23,6 @@ export const ALLOW_FORGETTING_KEY = "personal-agent:allow-forgetting";
 export const ALLOW_SUBAGENTS_KEY = "personal-agent:allow-subagents";
 export const TAVILY_API_KEY_KEY = "personal-agent:tavily-api-key";
 export const CHAT_FIXED_WIDTH_KEY = "personal-agent:chat-fixed-width";
-const SHOW_MESSAGE_ICONS_KEY = "personal-agent:show-message-icons";
 
 export type StoredModelSelection = {
   providerId: string;
@@ -571,12 +570,4 @@ export function loadChatFixedWidth(): boolean {
 
 export function saveChatFixedWidth(enabled: boolean): void {
   saveBooleanFlag(CHAT_FIXED_WIDTH_KEY, enabled);
-}
-
-export function loadShowMessageIcons(): boolean {
-  return loadBooleanFlag(SHOW_MESSAGE_ICONS_KEY, true);
-}
-
-export function saveShowMessageIcons(enabled: boolean): void {
-  saveBooleanFlag(SHOW_MESSAGE_ICONS_KEY, enabled);
 }
