@@ -206,6 +206,7 @@ jobs:
             libssl-dev \
             libgtk-3-dev \
             libxdo-dev \
+            xdg-utils \
             build-essential \
             curl \
             wget \
@@ -408,14 +409,22 @@ jobs:
           ' CHANGELOG.md | sed -e '/./,$!d' > release-notes.md
 
           if [ -s release-notes.md ]; then
-            if [ "${HAS_APPLE_SIGNING}" != "true" ]; then
-              printf '\n### macOS Installation Note\n\nPrebuilt macOS builds are currently unsigned and not notarized by Apple. If macOS says *"Personal Agent.app is damaged and can'\''t be opened"* after installing to `/Applications`, run:\n\n```bash\nxattr -cr "/Applications/Personal Agent.app"\n```\n' >> release-notes.md
-            fi
             echo "has_changelog=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changelog=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "${HAS_APPLE_SIGNING}" != "true" ]; then
+            if [ -s release-notes.md ]; then
+              printf '\n' >> release-notes.md
+            fi
+            printf '### macOS Installation Note\n\nPrebuilt macOS builds are currently ad-hoc signed and not notarized by Apple. If macOS says *"Personal Agent.app is damaged and can'\''t be opened"* after installing to `/Applications`, run:\n\n```bash\nxattr -cr "/Applications/Personal Agent.app"\n```\n' >> release-notes.md
+          fi
+
+          if [ -s release-notes.md ]; then
             echo "body_path=release-notes.md" >> "$GITHUB_OUTPUT"
             cat release-notes.md
           else
-            echo "has_changelog=false" >> "$GITHUB_OUTPUT"
             echo "body_path=" >> "$GITHUB_OUTPUT"
           fi
 
