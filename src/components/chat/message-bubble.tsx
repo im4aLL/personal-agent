@@ -307,9 +307,9 @@ export function MessageBubble({
               className={cn(
                 "flex items-center gap-0.5 opacity-0 transition-opacity",
                 "group-hover/message:opacity-100",
-                // Keyboard focus reveals the row too, so the actions stay
-                // reachable without a pointer.
+                "group-focus-within/message:opacity-100",
                 "focus-within:opacity-100",
+                "pointer-coarse:opacity-100",
               )}
             >
               {isUser && onEdit && (

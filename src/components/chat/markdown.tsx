@@ -53,7 +53,7 @@ function CodeBlock({ children, className }: { children: ReactNode; className?: s
           size="icon-xs"
           aria-label="Copy code"
           onClick={handleCopy}
-          className="opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="opacity-60 hover:opacity-100 group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
         >
           {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
         </Button>
@@ -114,7 +114,7 @@ function ImageWithDownload({ src, alt }: { src?: string; alt?: string }) {
         size="icon-xs"
         aria-label="Download image"
         onClick={handleDownload}
-        className="absolute top-2 right-2 z-10 opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100 transition-opacity bg-background/80 hover:bg-background"
+        className="absolute top-2 right-2 z-10 opacity-0 group-hover/img:opacity-100 group-focus-within/img:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity bg-background/80 hover:bg-background"
       >
         <DownloadIcon className="size-3" />
       </Button>

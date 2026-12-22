@@ -1220,7 +1220,7 @@ export function MessageInput() {
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className="absolute right-1 top-1 size-5 rounded-full opacity-0 group-hover/attachment:opacity-100"
+                  className="absolute right-1 top-1 size-5 rounded-full opacity-0 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   aria-label={`Remove ${attachment.name}`}
                   onClick={() => removeAttachment(attachment.id)}
                 >
@@ -1304,7 +1304,7 @@ export function MessageInput() {
             onDisable={(id) => setInstructionActive(id, false)}
           />
           {activeProvider && (
-            <div className="group/context-actions ml-auto hidden items-center gap-2 sm:flex">
+            <div className="group/context-actions ml-auto flex items-center gap-2">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1312,7 +1312,7 @@ export function MessageInput() {
                     variant="ghost"
                     size="icon-xs"
                     className={cn(
-                      "text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/context-actions:opacity-100",
+                      "text-muted-foreground opacity-60 transition-opacity hover:opacity-100 hover:text-foreground group-hover/context-actions:opacity-100 group-focus-within/context-actions:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
                       isCompacting && "opacity-100",
                     )}
                     aria-label="Compact context now"

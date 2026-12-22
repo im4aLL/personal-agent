@@ -34,6 +34,7 @@ import { toConversationSummary, useChatStore } from "#store/chat";
 import type { ConversationActivity } from "#store/chat-transient.types";
 import { version } from "../../package.json";
 import { PersonalAgentLogo } from "./personal-agent-logo";
+import { ThemeToggle } from "./theme-toggle";
 import {
   Sidebar,
   SidebarContent,
@@ -46,6 +47,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  useSidebar,
 } from "./ui/sidebar";
 
 function DeleteConversationDialog({
@@ -139,8 +141,10 @@ function ConversationActivityIcon({
 export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar();
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [completedQuery, setCompletedQuery] = useState("");
   const [searchResults, setSearchResults] = useState<ConversationSummary[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -149,6 +153,8 @@ export function AppSidebar() {
   const [tagsOpen, setTagsOpen] = useState(false);
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
   const editInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearchFocusRef = useRef(false);
 
   const conversations = useChatStore((state) => state.conversations);
   const selectedConversationId = useChatStore((state) => state.selectedConversationId);
@@ -170,33 +176,106 @@ export function AppSidebar() {
   const loadMonthConversations = useChatStore((state) => state.loadMonthConversations);
   const loadMoreMonthConversations = useChatStore((state) => state.loadMoreMonthConversations);
   useEffect(() => {
+    const trimmed = searchInput.trim();
     const timer = setTimeout(() => {
-      setSearchQuery(searchInput);
+      setSearchQuery(trimmed);
     }, 200);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
   useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (!trimmed) {
+    if (!searchQuery) {
       setSearchResults([]);
+      setCompletedQuery("");
       return;
     }
 
     let cancelled = false;
 
-    searchConversations(trimmed)
+    searchConversations(searchQuery)
       .then((results) => {
-        if (!cancelled) setSearchResults(results);
+        if (!cancelled) {
+          setSearchResults(results);
+          setCompletedQuery(searchQuery);
+        }
       })
       .catch(() => {
-        if (!cancelled) setSearchResults([]);
+        if (!cancelled) {
+          setSearchResults([]);
+          setCompletedQuery(searchQuery);
+        }
       });
 
     return () => {
       cancelled = true;
     };
   }, [searchQuery]);
+
+  useEffect(() => {
+    /** Focuses the sidebar search input on Cmd/Ctrl+K, expanding the sidebar if needed. */
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.defaultPrevented ||
+        event.key.toLowerCase() !== "k"
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (isMobile) {
+        if (!openMobile) {
+          pendingSearchFocusRef.current = true;
+          setOpenMobile(true);
+          return;
+        }
+      } else if (!open) {
+        pendingSearchFocusRef.current = true;
+        setOpen(true);
+        return;
+      }
+
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMobile, open, openMobile, setOpen, setOpenMobile]);
+
+  useEffect(() => {
+    if (!pendingSearchFocusRef.current) {
+      return;
+    }
+
+    const isOpen = isMobile ? openMobile : open;
+    if (!isOpen) {
+      return;
+    }
+
+    pendingSearchFocusRef.current = false;
+
+    const frame = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [isMobile, open, openMobile]);
+
+  const trimmedSearchInput = searchInput.trim();
+  const showSearching = trimmedSearchInput.length > 0 && completedQuery !== trimmedSearchInput;
+
+  /** Clears the active sidebar search query and results immediately. */
+  function clearSearch() {
+    setSearchInput("");
+    setSearchQuery("");
+    setCompletedQuery("");
+    setSearchResults([]);
+  }
 
   const { allTags, taggedCount } = useMemo(() => {
     const counts = new Map<string, number>();
@@ -219,15 +298,15 @@ export function AppSidebar() {
   }, [conversations]);
 
   const { pinnedConversations, unpinnedGroups } = useMemo(() => {
-    const isSearching = searchQuery.trim().length > 0;
+    const hasSearchQuery = searchQuery.trim().length > 0;
 
-    if (isSearching) {
+    if (hasSearchQuery) {
       // Search results are ConversationSummary; show them as a flat group.
       const searchConversations: Conversation[] = searchResults.map((s) => ({
         ...s,
         messages: [],
       }));
-      let filtered = selectedTag
+      const filtered = selectedTag
         ? searchConversations.filter((c) => c.tags.includes(selectedTag))
         : searchConversations;
       const pinned = filtered
@@ -269,7 +348,16 @@ export function AppSidebar() {
     if (previous7DaysItems.length > 0) groups.push(["Previous 7 days", previous7DaysItems]);
 
     return { pinnedConversations: pinned, unpinnedGroups: groups };
-  }, [searchQuery, searchResults, conversations, selectedTag, today, yesterday, previous7Days, conversationById]);
+  }, [
+    searchQuery,
+    searchResults,
+    conversations,
+    selectedTag,
+    today,
+    yesterday,
+    previous7Days,
+    conversationById,
+  ]);
 
   // Build a label->month-key lookup from monthGroups.
   const labelToMonthKey = useMemo(() => {
@@ -437,11 +525,33 @@ export function AppSidebar() {
           <div className="relative">
             <SearchIcon className="absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
             <SidebarInput
+              ref={searchInputRef}
               placeholder="Search conversations..."
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              className="pl-8"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && searchInput) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearSearch();
+                }
+              }}
+              aria-label="Search conversations"
+              className={cn("pl-8", searchInput && "pr-8")}
             />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearSearch();
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Clear search"
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </SidebarHeader>
@@ -595,7 +705,15 @@ export function AppSidebar() {
           </div>
         )}
 
+        {!isHistoryLoading && showSearching && (
+          <div className="flex items-center justify-center px-4 py-6 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin mr-2" />
+            Searching...
+          </div>
+        )}
+
         {!isHistoryLoading &&
+          !showSearching &&
           isHistoryLoaded &&
           conversations.length === 0 &&
           pinnedConversations.length === 0 &&
@@ -606,6 +724,7 @@ export function AppSidebar() {
           )}
 
         {!isHistoryLoading &&
+          !showSearching &&
           pinnedConversations.length === 0 &&
           unpinnedGroups.length === 0 &&
           conversations.length > 0 && (
@@ -616,7 +735,7 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="flex items-center gap-1 group-data-[collapsible=icon]:justify-center">
+        <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:justify-center">
           <SidebarMenu className="flex-1 group-data-[collapsible=icon]:flex-none">
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -631,6 +750,7 @@ export function AppSidebar() {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          <ThemeToggle />
         </div>
       </SidebarFooter>
 

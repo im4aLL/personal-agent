@@ -293,7 +293,7 @@ function ProviderRow({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <div className="hidden items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 sm:flex">
+            <div className="hidden items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 sm:flex">
               <Button
                 variant="ghost"
                 size="sm"

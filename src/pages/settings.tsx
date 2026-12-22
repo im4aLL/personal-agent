@@ -14,6 +14,7 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CustomAgentsTab, InstructionsTab, SkillsTab } from "#components/settings/agents-tab";
 import { AppearanceTab } from "#components/settings/appearance-tab";
@@ -63,7 +64,19 @@ const SECTIONS: {
   { id: "agents", label: "Agents", icon: BotIcon },
 ];
 
-function AgentsSectionsGuard({ children }: { children: React.ReactNode }) {
+/** Checks whether a query string value matches a valid settings section id. */
+function isSettingsSection(value: string | null): value is SettingsSection {
+  return value !== null && SECTIONS.some((section) => section.id === value);
+}
+
+/** Guards agent-related settings tabs until a Turso database is configured. */
+function AgentsSectionsGuard({
+  children,
+  onNavigateToData,
+}: {
+  children: React.ReactNode;
+  onNavigateToData: () => void;
+}) {
   const isLoading = useAgentsStore((s) => s.isLoading);
   const error = useAgentsStore((s) => s.error);
 
@@ -76,6 +89,9 @@ function AgentsSectionsGuard({ children }: { children: React.ReactNode }) {
           User instructions, skills, and custom agents require a Turso database connection. Set it
           up in the Data tab.
         </p>
+        <Button className="mt-4" onClick={onNavigateToData}>
+          Go to Data tab
+        </Button>
       </div>
     );
   }
@@ -117,10 +133,24 @@ export default function SettingsPage() {
   const setModelsEnabled = useChatStore((state) => state.setModelsEnabled);
   const setAllModelsEnabled = useChatStore((state) => state.setAllModelsEnabled);
 
-  const [activeSection, setActiveSection] = useState<SettingsSection>("data");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeSection: SettingsSection = isSettingsSection(tabParam) ? tabParam : "data";
   const [formOpen, setFormOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<ProviderInfo | null>(null);
   const [deleteConfirmProvider, setDeleteConfirmProvider] = useState<ProviderInfo | null>(null);
+
+  /** Switches the active settings section by updating the `?tab=` query parameter. */
+  function handleSelectSection(section: SettingsSection) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("tab", section);
+        return next;
+      },
+      { replace: true },
+    );
+  }
 
   function handleAdd() {
     setEditingProvider(null);
@@ -228,7 +258,7 @@ export default function SettingsPage() {
                   "shrink-0 justify-start gap-2 whitespace-nowrap md:w-full",
                   activeSection === id && "bg-accent text-accent-foreground",
                 )}
-                onClick={() => setActiveSection(id)}
+                onClick={() => handleSelectSection(id)}
               >
                 <Icon className="size-4" />
                 {label}
@@ -317,7 +347,7 @@ export default function SettingsPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <AgentsSectionsGuard>
+                  <AgentsSectionsGuard onNavigateToData={() => handleSelectSection("data")}>
                     <InstructionsTab />
                   </AgentsSectionsGuard>
                 </CardContent>
@@ -333,7 +363,7 @@ export default function SettingsPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <AgentsSectionsGuard>
+                  <AgentsSectionsGuard onNavigateToData={() => handleSelectSection("data")}>
                     <SkillsTab />
                   </AgentsSectionsGuard>
                 </CardContent>
@@ -347,7 +377,7 @@ export default function SettingsPage() {
                   <CardDescription>Custom agents with their own system prompts.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <AgentsSectionsGuard>
+                  <AgentsSectionsGuard onNavigateToData={() => handleSelectSection("data")}>
                     <CustomAgentsTab />
                   </AgentsSectionsGuard>
                 </CardContent>
@@ -401,7 +431,7 @@ export default function SettingsPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <PreferencesTab onNavigateToData={() => setActiveSection("data")} />
+                  <PreferencesTab onNavigateToData={() => handleSelectSection("data")} />
                 </CardContent>
               </Card>
             )}

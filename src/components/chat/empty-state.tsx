@@ -30,7 +30,7 @@ export function EmptyState({ providers }: EmptyStateProps) {
         <h1 className="text-2xl font-semibold text-foreground">No provider configured</h1>
         <p className="mt-2 max-w-sm text-muted-foreground">Add an AI provider to start chatting.</p>
 
-        <div className="mt-6 grid w-full max-w-2xl grid-cols-2 gap-4">
+        <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-4 md:grid-cols-2">
           <div className="rounded-lg border bg-card p-6 text-left">
             <h2 className="mb-3 text-sm font-semibold">1. Add an AI provider</h2>
             <ol className="space-y-2 text-sm text-muted-foreground">
@@ -87,7 +87,7 @@ export function EmptyState({ providers }: EmptyStateProps) {
         </div>
 
         <Button className="mt-6" asChild>
-          <Link to="/settings">Open Settings</Link>
+          <Link to="/settings?tab=providers">Open Settings</Link>
         </Button>
       </div>
     );
